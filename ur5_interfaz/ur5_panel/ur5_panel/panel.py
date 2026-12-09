@@ -333,7 +333,7 @@ class InterfazRviz(
         if modo == MODO_TELEOP:
             self.abrir_asistente_teleop(confirmar=False)
         elif self.asistente is not None:
-            self.asistente.close()
+            self.asistente.close() 
 
     def _controladores_corriendo(self):
         """Robots ('R1', 'R2') con un controller_node vivo."""
