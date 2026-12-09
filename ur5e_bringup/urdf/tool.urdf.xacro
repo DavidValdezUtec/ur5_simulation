@@ -8,7 +8,7 @@
       mesh_gap:=0.0819
       tip_length:=0.6313
       tip_x:=0
-      tip_z:=0.0529">
+      tip_z:=0">
     <!--
       El mesh (tool.dae) trae pegado un remanente del wrist3 del UR5
       original: un cilindro + brida (Y 0.047-0.082 en el frame del

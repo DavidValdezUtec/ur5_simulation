@@ -1,0 +1,222 @@
+<?xml version="1.0"?>
+<!-- Exported by SolidCraft; units: m, kg, rad -->
+<robot name="Soporte_pinza_laparoscopica">
+  <link name="base_link">
+    <inertial>
+      <origin xyz="-0.003055590846405629 0.026485303096280853 -0.007223620251493223" rpy="0 0 0"/>
+      <mass value="0.7465931306611039"/>
+      <inertia ixx="0.0026277209503255284" ixy="-1.5286947576552338e-5" ixz="6.675703766343395e-6" iyy="9.139032999864353e-4" iyz="-2.5524935164591342e-5" izz="0.002330546859739038"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-base.stl"/></geometry>
+      <material name="base_link_color"><color rgba="0.4313725531101227 0.6274510025978088 0.8705882430076599 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-base.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="Pinza_laparoscopica__Ensamblaje_">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-6"/>
+      <inertia ixx="1e-12" ixy="0" ixz="0" iyy="1e-12" iyz="0" izz="1e-12"/>
+    </inertial>
+  </link>
+  <link name="Pinza_laparoscopica_MANGO">
+    <inertial>
+      <origin xyz="-0.05302028429842395 -0.02810215367200522 0.0011292497910509684" rpy="0 0 0"/>
+      <mass value="0.13644824986875312"/>
+      <inertia ixx="8.240545962369179e-5" ixy="2.0043476041996225e-5" ixz="-4.955994101494547e-6" iyy="1.1948663563667893e-4" iyz="1.6116255942815798e-6" izz="1.9346322526453215e-4"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-Pinza_laparoscopica_MANGO.stl"/></geometry>
+      <material name="Pinza_laparoscopica_MANGO_color"><color rgba="0.9098039269447327 0.8980392217636108 0.8627451062202454 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-Pinza_laparoscopica_MANGO.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="Pinza_laparoscopica_FINAL">
+    <inertial>
+      <origin xyz="0.3499876431925149 -4.5816645898569685e-6 2.4003031621629988e-4" rpy="0 0 0"/>
+      <mass value="3.874265901966839e-4"/>
+      <inertia ixx="1.0551662052124133e-9" ixy="1.0121992298704011e-11" ixz="-6.056087680849479e-10" iyy="1.617552237520843e-8" iyz="2.0024639762116782e-13" izz="1.602246475789452e-8"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 1.232595164407831e-32"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-Pinza_laparoscopica_FINAL.stl"/></geometry>
+      <material name="Pinza_laparoscopica_FINAL_color"><color rgba="0.6274510025978088 0.6274510025978088 0.6274510025978088 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 1.232595164407831e-32"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-Pinza_laparoscopica_FINAL.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="Pin2">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-6"/>
+      <inertia ixx="1e-12" ixy="0" ixz="0" iyy="1e-12" iyz="0" izz="1e-12"/>
+    </inertial>
+  </link>
+  <link name="Pin2_2">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="1e-6"/>
+      <inertia ixx="1e-12" ixy="0" ixz="0" iyy="1e-12" iyz="0" izz="1e-12"/>
+    </inertial>
+  </link>
+  <link name="Pinza_laparoscopica_PUENTE">
+    <inertial>
+      <origin xyz="-0.18255291369220175 0.002593302026424579 -0.0019144270665488643" rpy="0 0 0"/>
+      <mass value="0.021125677805670817"/>
+      <inertia ixx="9.129605311649777e-7" ixy="3.0103663431306365e-10" ixz="2.8019430748689917e-11" iyy="2.1107486218427578e-4" iyz="2.6418320967178e-11" izz="2.110748790919529e-4"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-Pinza_laparoscopica_PUENTE.stl"/></geometry>
+      <material name="Pinza_laparoscopica_PUENTE_color"><color rgba="0.13333334028720856 0.13333334028720856 0.13333334028720856 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-Pinza_laparoscopica_PUENTE.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="LiPo_11v">
+    <inertial>
+      <origin xyz="-0.00699999985753374 0.00482999993235618 0.03024999997561798" rpy="0 0 0"/>
+      <mass value="0.03767793576888863"/>
+      <inertia ixx="3.986517303306903e-6" ixy="1.0845476246543693e-12" ixz="2.870802336372435e-14" iyy="1.5869248140431488e-5" iyz="-1.3636012338101861e-14" izz="1.8887671718371298e-5"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 -2.479040366264046e-33"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-LiPo_11v.stl"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 -2.479040366264046e-33"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-LiPo_11v.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="acople_ur5e">
+    <inertial>
+      <origin xyz="-3.5795395390345513e-4 0.05184796626022154 2.1406757230574707e-5" rpy="0 0 0"/>
+      <mass value="0.2369877776294577"/>
+      <inertia ixx="2.401788649816141e-4" ixy="1.973581280397275e-6" ixz="-2.0084906891578713e-9" iyy="3.6789003071757383e-4" iyz="-3.553140283101258e-8" izz="1.656331636857643e-4"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-acople_ur5e.stl"/></geometry>
+      <material name="acople_ur5e_color"><color rgba="0.4313725531101227 0.6274510025978088 0.8705882430076599 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-acople_ur5e.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="Tapa">
+    <inertial>
+      <origin xyz="0.005000000363615823 0.005362139919276642 0.0011358374302367668" rpy="0 0 0"/>
+      <mass value="4.8505011917137193e-4"/>
+      <inertia ixx="1.0196355508193456e-8" ixy="1.3668998871980874e-15" ixz="6.533161685001687e-16" iyy="4.0889369879860685e-9" iyz="-2.7562323621910185e-10" izz="1.343555599131807e-8"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 1.2325951644078315e-32 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-Tapa.stl"/></geometry>
+      <material name="Tapa_color"><color rgba="0.8549019694328308 0.38823530077934265 0.32549020648002625 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 1.2325951644078315e-32 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-Tapa.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="junta">
+    <inertial>
+      <origin xyz="0.005275639135000706 -4.968586175279167e-9 0.0013108029737338128" rpy="0 0 0"/>
+      <mass value="5.924724576019678e-4"/>
+      <inertia ixx="4.231386317162254e-9" ixy="-1.3614981645240308e-15" ixz="1.0281500151004365e-14" iyy="2.388056158504009e-8" iyz="8.374007877214353e-15" izz="2.6741023718171484e-8"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-junta.stl"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-junta.stl"/></geometry>
+    </collision>
+  </link>
+  <link name="expansion_board_esp_32_shield_CAD">
+    <inertial>
+      <origin xyz="-0.022699426598410184 -0.052382520329834016 0.05080220799369127" rpy="0 0 0"/>
+      <mass value="0.011843498008702389"/>
+      <inertia ixx="4.692311727765564e-6" ixy="4.385281099615067e-7" ixz="7.060373219862763e-8" iyy="2.8049082219042505e-6" iyz="-9.96495643098298e-8" izz="7.327923457310609e-6"/>
+    </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-expansion_board_esp_32_shield_CAD.stl"/></geometry>
+      <material name="expansion_board_esp_32_shield_CAD_color"><color rgba="0.1411764770746231 0.1411764770746231 0.14901961386203766 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry><mesh filename="Soporte_pinza_laparoscopica-expansion_board_esp_32_shield_CAD-collision.stl"/></geometry>
+    </collision>
+  </link>
+  <joint name="Pinza_laparoscopica__Ensamblaje__fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="Pinza_laparoscopica__Ensamblaje_"/>
+    <origin xyz="0 0 0" rpy="1.5707963267948966 6.123233995736766e-17 1.5707963267948966"/>
+  </joint>
+  <joint name="Rigid_Group_33_35" type="fixed">
+    <parent link="Pinza_laparoscopica__Ensamblaje_"/>
+    <child link="Pinza_laparoscopica_MANGO"/>
+    <origin xyz="0.038 0 2.1895288505075267e-50" rpy="0 0 0"/>
+  </joint>
+  <joint name="Rigid_Group_33_39" type="fixed">
+    <parent link="Pinza_laparoscopica__Ensamblaje_"/>
+    <child link="Pinza_laparoscopica_FINAL"/>
+    <origin xyz="-0.0652028689609639 9.22566011665675e-16 -4.86239881590877e-17" rpy="-1.5633105535262595 -1.4284596354349407e-16 -3.1415926535897905"/>
+  </joint>
+  <joint name="Pin2_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="Pin2"/>
+    <origin xyz="-0.016150000000000005 0.0023049605711869267 -0.01630136653090043" rpy="1.5707963267948966 6.123233995736766e-17 1.5707963267948966"/>
+  </joint>
+  <joint name="Pin2_2_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="Pin2_2"/>
+    <origin xyz="0 0 0" rpy="-1.5707963267948966 6.123233995736766e-17 -1.5707963267948966"/>
+  </joint>
+  <joint name="Pinza_laparoscopica_PUENTE_fixed" type="fixed">
+    <parent link="Pinza_laparoscopica__Ensamblaje_"/>
+    <child link="Pinza_laparoscopica_PUENTE"/>
+    <origin xyz="0.041415172413278 -0.0017888522140930602 -0.00268108360897126" rpy="1.6184532935344935 0 0"/>
+  </joint>
+  <joint name="LiPo_11v_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="LiPo_11v"/>
+    <origin xyz="0.009229324524012199 0.05040543623748805 0.0022338574209131608" rpy="-1.6081226496766364e-16 -4.9789962505147994e-17 2.220446049250313e-16"/>
+  </joint>
+  <joint name="acople_ur5e_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="acople_ur5e"/>
+    <origin xyz="0 0.0508 0" rpy="0 0 0"/>
+  </joint>
+  <joint name="Tapa_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="Tapa"/>
+    <origin xyz="0.0375 0.0502 0.026000000000000002" rpy="1.5707963267948963 1.1102230246251565e-16 1.5707963267948963"/>
+  </joint>
+  <joint name="junta_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="junta"/>
+    <origin xyz="-0.005 -0.012 -0.06" rpy="0 0 0"/>
+  </joint>
+  <joint name="expansion_board_esp_32_shield_CAD_fixed" type="fixed">
+    <parent link="base_link"/>
+    <child link="expansion_board_esp_32_shield_CAD"/>
+    <origin xyz="-0.0293 0.06 -0.0273" rpy="0 1.5707963267948966 0"/>
+  </joint>
+</robot>

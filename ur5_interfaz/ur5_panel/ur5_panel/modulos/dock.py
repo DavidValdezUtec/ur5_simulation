@@ -98,7 +98,12 @@ class Dock(QToolBar):
         self.set_camara(False)
 
         self.boton_buscar = QPushButton("Buscar dispositivos")
+        self.boton_filtro_ft = QPushButton("Filtro F/T")
+        self.boton_filtro_ft.setToolTip(
+            "Abre el panel flotante para graficar Fuerza/Torque (cruda vs filtrada) "
+            "y calibrar la constante 'a' del filtro en tiempo real.")
         layout.addWidget(self.boton_buscar)
+        layout.addWidget(self.boton_filtro_ft)
 
     def _set_robots(self):
         """LED de estado + modo de cada robot, y botones de config/lanzamiento."""

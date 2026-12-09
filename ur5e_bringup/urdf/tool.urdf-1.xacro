@@ -1,0 +1,95 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://wiki.ros.org/xacro">
+  <xacro:macro name="tool" params="
+      parent_link
+      tf_prefix:=''
+      xyz:='0 0 0'
+      rpy:='0 0 0'
+      mesh_gap:=0.0819
+      tip_length:=0.5392951
+      tip_x:=0
+      tip_z:=0">
+    <!--
+      MESH NUEVO (tool.stl / tool_collision.stl): export del ensamble
+      real desde SolidCraft (acople + soporte + pinza + LiPo + servo +
+      board + junta). Esta en metros y en el frame WORLD del modelo.
+
+      El frame world del modelo NO coincide con tool_link_base: el eje
+      largo apunta a -Y world pero a +Y del link, y el flange esta en
+      world Y=106.6 mm. Por eso el <origin> del visual/colision lleva:
+        rpy = (pi, 0, 0)  -> giro de 180 deg sobre X (voltea la herramienta
+                             para que apunte en +Y del link)
+        xyz = (0, 0.1066, 0) m -> lleva la cara del flange al origen del link
+      Si en RViz la herramienta sale "rolada" 180 deg sobre su eje largo,
+      cambia rpy a "0 0 3.14159" (giro sobre Z en vez de X; es el otro
+      volteo posible, difieren en un roll de 180 deg sobre Y).
+
+      mesh_gap ya no se usa (era para el mesh viejo tool.dae, que traia
+      pegado un remanente del wrist3); se deja el parametro por compat.
+
+      tip_length: distancia en +Y del link, desde tool_link_base hasta la
+      punta de las quijadas. tip_z: el vastago final esta corrido en Z.
+      Usa tool_tip para todo calculo cinematico/objetivo, no tool_link_base.
+    -->
+    <link name="${tf_prefix}tool_link_base">
+      <visual>|
+        <origin xyz="0 0.1066 0" rpy="0 0 3.14159"/>
+        <geometry>
+          <mesh filename="package://ur5e_bringup/meshes/tool/tool.stl"/>
+        </geometry>
+        <material name="tool_material">
+          <color rgba="0.8 0.8 0.8 1"/>
+        </material>
+      </visual>
+      <collision>
+        <origin xyz="0 0.1066 0" rpy="3.14159 0 0"/>
+        <geometry>
+          <mesh filename="package://ur5e_bringup/meshes/tool/tool_collision.stl"/>
+        </geometry>
+        <material name="tool_material">
+          <color rgba="0.8 0.8 0.8 1"/>
+        </material>
+      </collision>
+      <!--
+        Propiedades de masa REALES del ensamble, medidas del modelo CAD en
+        SolidCraft con densidades por material. Masa 0.5144 kg (balanza:
+        513 g). COM referido a tool_link_base (flange en world Y=106.6 mm),
+        con +Y del link = eje largo hacia la punta de la pinza.
+
+        Inercia DIAGONAL sobre el COM (ejes del link). Los productos de
+        inercia reales son chicos (ixy~1e-5, ixz~6e-6, iyz=-1.6e-4) y los
+        ejes principales caen a <5 deg de los del link. Tensor completo
+        (giro 180 deg sobre X) en la linea comentada.
+      -->
+      <inertial>
+        <origin xyz="-0.0018 0.0860 0.0059" rpy="0 0 0"/>
+        <mass value="0.5144"/>
+        <inertia ixx="2.573e-3" ixy="0" ixz="0" iyy="5.985e-4" iyz="0" izz="2.326e-3"/>
+        <!-- Tensor completo (giro 180 deg sobre X world->link):
+        <inertia ixx="2.573e-3" ixy="-9.84e-6" ixz="-5.93e-6" iyy="5.985e-4" iyz="-1.60e-4" izz="2.326e-3"/>
+        -->
+      </inertial>
+    </link>
+
+    <joint name="${tf_prefix}tool_joint" type="fixed">
+      <parent link="${parent_link}"/>
+      <child link="${tf_prefix}tool_link_base"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+
+    <!-- Frame de trabajo: punta de las quijadas -->
+    <link name="${tf_prefix}tool_tip">
+      <inertial>
+        <mass value="0.001"/>
+        <inertia ixx="1e-8" ixy="0" ixz="0" iyy="1e-8" iyz="0" izz="1e-8"/>
+      </inertial>
+    </link>
+
+    <joint name="${tf_prefix}tool_tip_joint" type="fixed">
+      <parent link="${tf_prefix}tool_link_base"/>
+      <child link="${tf_prefix}tool_tip"/>
+      <origin xyz="${tip_x} ${tip_length} ${tip_z}" rpy="0 0 0"/>
+    </joint>
+
+  </xacro:macro>
+</robot>

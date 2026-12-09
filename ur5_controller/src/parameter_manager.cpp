@@ -58,6 +58,8 @@ rcl_interfaces::msg::SetParametersResult ParameterManager::on_parameters_set(con
     Eigen::Vector3d new_sign_rot = *sign_rot_;
 
     Eigen::Vector3d new_traj_A = config_->traj_A;
+    Eigen::Vector3d new_traj_waypoint = config_->traj_waypoint;
+    double new_traj_duration = config_->trajectory_duration;
     double new_traj_wn = config_->traj_wn;
     double new_traj_c0 = config_->traj_c0;
     int new_traj_mode = config_->traj_mode;
@@ -138,6 +140,15 @@ rcl_interfaces::msg::SetParametersResult ParameterManager::on_parameters_set(con
             auto v = p.as_double_array();
             if (v.size() != 3) { reject("traj_A debe tener tamaño 3"); break; }
             new_traj_A = Eigen::Vector3d(v[0], v[1], v[2]);
+        } else if (name == "traj_waypoint") {
+            if (p.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE_ARRAY) { reject("traj_waypoint debe ser double[]"); break; }
+            auto v = p.as_double_array();
+            if (v.size() != 3) { reject("traj_waypoint debe tener tamaño 3"); break; }
+            new_traj_waypoint = Eigen::Vector3d(v[0], v[1], v[2]);
+        } else if (name == "traj_duration") {
+            if (p.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE) { reject("traj_duration debe ser double"); break; }
+            if (p.as_double() <= 0.0) { reject("traj_duration debe ser > 0"); break; }
+            new_traj_duration = p.as_double();
         } else if (name == "traj_wn") {
             if (p.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE) { reject("traj_wn debe ser double"); break; }
             new_traj_wn = p.as_double();
@@ -147,7 +158,7 @@ rcl_interfaces::msg::SetParametersResult ParameterManager::on_parameters_set(con
         } else if (name == "traj_mode") {
             if (p.get_type() != rclcpp::ParameterType::PARAMETER_INTEGER) { reject("traj_mode debe ser int"); break; }
             int v = static_cast<int>(p.as_int());
-            if (v != 1 && v != 2) { reject("traj_mode debe ser 1 o 2"); break; }
+            if (v < 1 || v > 4) { reject("traj_mode debe estar en [1, 4]"); break; }
             new_traj_mode = v;
 
         } else if (name == "controller_type") {
@@ -170,6 +181,8 @@ rcl_interfaces::msg::SetParametersResult ParameterManager::on_parameters_set(con
             *map_rot_ = new_map_rot;
             *sign_rot_ = new_sign_rot;
             config_->traj_A = new_traj_A;
+            config_->traj_waypoint = new_traj_waypoint;
+            config_->trajectory_duration = new_traj_duration;
             config_->traj_wn = new_traj_wn;
             config_->traj_c0 = new_traj_c0;
             config_->traj_mode = new_traj_mode;
@@ -181,6 +194,8 @@ rcl_interfaces::msg::SetParametersResult ParameterManager::on_parameters_set(con
             *map_rot_ = new_map_rot;
             *sign_rot_ = new_sign_rot;
             config_->traj_A = new_traj_A;
+            config_->traj_waypoint = new_traj_waypoint;
+            config_->trajectory_duration = new_traj_duration;
             config_->traj_wn = new_traj_wn;
             config_->traj_c0 = new_traj_c0;
             config_->traj_mode = new_traj_mode;

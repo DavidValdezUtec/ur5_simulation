@@ -11,6 +11,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rclpy REQUIRED)
 find_package(rcl REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(omni_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
@@ -39,6 +40,14 @@ ament_target_dependencies(button_to_gripper_node
         rclcpp 
         omni_msgs
     )
+
+# Nodo de conversión de botón del háptico a ángulo de servo (ESP32 micro-ROS)
+add_executable(servo_node ${SRC_DIR}/servo.cpp)
+ament_target_dependencies(servo_node
+    rclcpp
+    omni_msgs
+    std_msgs
+)
 
 # Nodo de logging de Geomagic Touch
 add_executable(guardar_geo ${SRC_DIR}/guardar_geo.cpp)
@@ -69,8 +78,14 @@ install(DIRECTORY
 install(TARGETS
     gripper_controller_node
     button_to_gripper_node
+    servo_node
   guardar_geo
   geo_simulation
+    DESTINATION lib/${PROJECT_NAME}
+)
+
+install(PROGRAMS
+    ${SRC_DIR}/servo_teclado.py
     DESTINATION lib/${PROJECT_NAME}
 )
 

@@ -373,7 +373,7 @@ Eigen::VectorXd UR5Kinematics::inverseKinematicsQP2(
         pinocchio::updateFramePlacement(*model_, *data_, tool_frame_id_);
 
         const Eigen::Matrix<double, 6, 1> error = computePoseError2(desired_pose);
-        if (error.norm() < 1e-4) {
+        if (error.norm() < 1e-8) {
             std::cout << "dq: " << dq_externo.transpose() << " norm: " << dq_externo.norm() << std::endl;
             std::cout << "Convergencia alcanzada en " << i << " iteraciones." << std::endl;
             return q;

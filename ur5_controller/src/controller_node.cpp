@@ -147,6 +147,9 @@ public:
     config_.csv_prefix = this->declare_parameter<std::string>("csv_log_prefix", config_.csv_prefix);
 
     std::vector<double> traj_A_param = this->declare_parameter<std::vector<double>>("traj_A", {config_.traj_A.x(), config_.traj_A.y(), config_.traj_A.z()});
+    std::vector<double> traj_waypoint_param = this->declare_parameter<std::vector<double>>(
+        "traj_waypoint", {config_.traj_waypoint.x(), config_.traj_waypoint.y(), config_.traj_waypoint.z()});
+    config_.trajectory_duration = this->declare_parameter<double>("traj_duration", config_.trajectory_duration);
     config_.traj_wn = this->declare_parameter<double>("traj_wn", config_.traj_wn);
     config_.traj_c0 = this->declare_parameter<double>("traj_c0", config_.traj_c0);
     config_.traj_mode = this->declare_parameter<int>("traj_mode", config_.traj_mode);
@@ -187,7 +190,17 @@ public:
     } else {
         RCLCPP_WARN(this->get_logger(), "Parametro traj_A debe tener tamaño 3. Usando valores por defecto.");
     }
-    if (config_.traj_mode < 1 || config_.traj_mode > 3) {
+    if (traj_waypoint_param.size() == 3) {
+        config_.traj_waypoint = Eigen::Vector3d(
+            traj_waypoint_param[0], traj_waypoint_param[1], traj_waypoint_param[2]);
+    } else {
+        RCLCPP_WARN(this->get_logger(), "Parametro traj_waypoint debe tener tamaño 3. Usando valores por defecto.");
+    }
+    if (config_.trajectory_duration <= 0.0) {
+        RCLCPP_WARN(this->get_logger(), "traj_duration inválido (%.3f). Se usará 5.0 s.", config_.trajectory_duration);
+        config_.trajectory_duration = 5.0;
+    }
+    if (config_.traj_mode < 1 || config_.traj_mode > 4) {
         RCLCPP_WARN(this->get_logger(), "traj_mode fuera de rango (%d). Se usará 1.", config_.traj_mode);
         config_.traj_mode = 1;
     }
@@ -611,9 +624,9 @@ private:
 
     
     void control_loop() {
-        auto loop_t0 = std::chrono::steady_clock::now();
-        double loop_dt = 1.0 / std::max(1.0, config_.ctrl_hz_);
-        if (control_timing_initialized_) {
+        auto loop_t0 = std::chrono::steady_clock::now();  // valor de tiempo al inicio del ciclo de control
+        double loop_dt = 1.0 / std::max(1.0, config_.ctrl_hz_);  // valor por defecto de dt (si no se ha inicializado el tiempo)
+        if (control_timing_initialized_) {  // empieza a medir dt desde la segunda iteraciónb para evitar un dt enorme en la primera iteración
             loop_dt = std::chrono::duration<double>(loop_t0 - last_control_loop_time_).count();
             if (loop_dt < 1e-5 || loop_dt > 0.1) {
                 loop_dt = 1.0 / std::max(1.0, config_.ctrl_hz_);
@@ -746,7 +759,9 @@ private:
                     config_.traj_wn,
                     config_.traj_c0,
                     t_traj_,
-                    config_.traj_mode
+                    config_.traj_mode,
+                    config_.traj_waypoint,
+                    config_.trajectory_duration
                 );
                 
                 cartesian_state_.position_desired = st.position;

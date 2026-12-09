@@ -15,11 +15,19 @@
   <exec_depend>ur_client_library</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>ur5_controller</exec_depend>
+  <exec_depend>ur5_torque</exec_depend>
+  <exec_depend>griper_control</exec_depend>
 
   <!-- Simulacion (multi_ur5e_sim.launch.py) -->
   <exec_depend>ros_gz_sim</exec_depend>
   <exec_depend>ros_gz_bridge</exec_depend>
   <exec_depend>ign_ros2_control</exec_depend>
+
+  <!-- Visualizacion (multi_ur5e_view.launch.py) -->
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>joint_state_publisher</exec_depend>
+  <exec_depend>joint_state_publisher_gui</exec_depend>
+  <exec_depend>rviz2</exec_depend>
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

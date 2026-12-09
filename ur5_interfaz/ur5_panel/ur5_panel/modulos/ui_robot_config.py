@@ -86,8 +86,19 @@ class UIRobotConfigMixin:
         r1_adv_buttons_layout.addWidget(QLabel("Robot IP"))
         self.r1_IP_input = QLineEdit(); self.r1_IP_input.setText(self.r1_config["robot_ip"])
         self.r1_TCP_input = QLineEdit(); self.r1_TCP_input.setText(self.r1_config["script_sender_port"])
+        self.r1_ft_topic_input = QLineEdit()
+        self.r1_ft_topic_input.setText(self.r1_config.get("ft_topic", ""))
+        self.r1_ft_topic_input.setPlaceholderText("Auto (UR5e/Gazebo: broadcaster; UR5 real: /r1/ft_sensor/wrench)")
         r1_adv_buttons_layout.addWidget(self.r1_IP_input)
+        r1_adv_buttons_layout.addWidget(QLabel("TCP Port"))
         r1_adv_buttons_layout.addWidget(self.r1_TCP_input)
+        r1_adv_buttons_layout.addWidget(QLabel("FT Sensor Topic (opcional / UR5 ext.)"))
+        r1_adv_buttons_layout.addWidget(self.r1_ft_topic_input)
+        self.r1_servo_topic_input = QLineEdit()
+        self.r1_servo_topic_input.setText(self.r1_config.get("servo_topic", ""))
+        self.r1_servo_topic_input.setPlaceholderText("Auto (/servo1/servo_cmd)")
+        r1_adv_buttons_layout.addWidget(QLabel("Servo Topic (opcional / ESP32)"))
+        r1_adv_buttons_layout.addWidget(self.r1_servo_topic_input)
 
         self.r1_adv_widget.setLayout(r1_adv_buttons_layout)
         self.setup_config_connections('r1')
@@ -154,8 +165,19 @@ class UIRobotConfigMixin:
         r2_adv_buttons_layout.addWidget(QLabel("Robot IP"))
         self.r2_IP_input = QLineEdit(); self.r2_IP_input.setText(self.r2_config["robot_ip"])
         self.r2_TCP_input = QLineEdit(); self.r2_TCP_input.setText(self.r2_config["script_sender_port"])
+        self.r2_ft_topic_input = QLineEdit()
+        self.r2_ft_topic_input.setText(self.r2_config.get("ft_topic", ""))
+        self.r2_ft_topic_input.setPlaceholderText("Auto (UR5e/Gazebo: broadcaster; UR5 real: /r2/ft_sensor/wrench)")
         r2_adv_buttons_layout.addWidget(self.r2_IP_input)
+        r2_adv_buttons_layout.addWidget(QLabel("TCP Port"))
         r2_adv_buttons_layout.addWidget(self.r2_TCP_input)
+        r2_adv_buttons_layout.addWidget(QLabel("FT Sensor Topic (opcional / UR5 ext.)"))
+        r2_adv_buttons_layout.addWidget(self.r2_ft_topic_input)
+        self.r2_servo_topic_input = QLineEdit()
+        self.r2_servo_topic_input.setText(self.r2_config.get("servo_topic", ""))
+        self.r2_servo_topic_input.setPlaceholderText("Auto (/servo2/servo_cmd)")
+        r2_adv_buttons_layout.addWidget(QLabel("Servo Topic (opcional / ESP32)"))
+        r2_adv_buttons_layout.addWidget(self.r2_servo_topic_input)
         self.r2_adv_widget.setLayout(r2_adv_buttons_layout)
         self.setup_config_connections('r2')
 
@@ -193,6 +215,12 @@ class UIRobotConfigMixin:
         getattr(self, f"{robot_id}_TCP_input").textChanged.connect(
             lambda text, r_id=robot_id: self.update_config(r_id, 'script_sender_port', text)
         )
+        getattr(self, f"{robot_id}_ft_topic_input").textChanged.connect(
+            lambda text, r_id=robot_id: self.update_config(r_id, 'ft_topic', text.strip())
+        )
+        getattr(self, f"{robot_id}_servo_topic_input").textChanged.connect(
+            lambda text, r_id=robot_id: self.update_config(r_id, 'servo_topic', text.strip())
+        )
 
     def update_config(self, robot_id, key, value):
         """Actualiza una clave en el diccionario de configuración del robot especificado
@@ -220,10 +248,16 @@ class UIRobotConfigMixin:
         config_layout.setContentsMargins(0, 0, 0, 0)
         config_layout.addWidget(self.r1_layout)
         config_layout.addWidget(self.r2_layout)
-        # lanzar_robots() lee el checkbox con este nombre
+        # start_controller() lee ambos checkboxes al iniciar teleoperación
+        checks_row = QHBoxLayout()
         self.feedback_checkbox = QCheckBox("Feedback háptico")
         self.feedback_checkbox.setChecked(True)
-        config_layout.addWidget(self.feedback_checkbox)
+        self.servo_checkbox = QCheckBox("Pinza servo (micro-ROS)")
+        self.servo_checkbox.setChecked(True)
+        checks_row.addWidget(self.feedback_checkbox)
+        checks_row.addWidget(self.servo_checkbox)
+        checks_row.addStretch()
+        config_layout.addLayout(checks_row)
 
         self.robots_config_dialog = QDialog(self)
         self.robots_config_dialog.setWindowTitle("Configuración de robots")

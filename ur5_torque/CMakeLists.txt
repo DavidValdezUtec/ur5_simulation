@@ -8,6 +8,7 @@ endif()
 # find dependencies
 find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(omni_msgs REQUIRED)
 find_package(sensor_msgs REQUIRED)
@@ -28,6 +29,7 @@ target_include_directories(feedback_node PUBLIC
 
 ament_target_dependencies(feedback_node
   rclcpp
+  std_msgs
   geometry_msgs
   omni_msgs
   sensor_msgs

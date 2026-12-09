@@ -8,6 +8,7 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution, Pyth
 from launch_ros.actions import PushRosNamespace
 from launch_ros.substitutions import FindPackageShare
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 def generate_launch_description():
     # Argumentos que podríamos querer cambiar desde la línea de comandos
@@ -35,6 +36,8 @@ def generate_launch_description():
     launch_feedback = LaunchConfiguration("launch_feedback")
     r1_force_filter_alpha = LaunchConfiguration("r1_force_filter_alpha")
     r2_force_filter_alpha = LaunchConfiguration("r2_force_filter_alpha")
+    r1_force_escala = LaunchConfiguration("r1_force_escala")
+    r2_force_escala = LaunchConfiguration("r2_force_escala")
     r1_initial_controller = LaunchConfiguration("r1_initial_controller")
     r2_initial_controller = LaunchConfiguration("r2_initial_controller") # Asumimos el mismo
     # --- Configuración del UR5 ---
@@ -154,6 +157,7 @@ def generate_launch_description():
             "namespace": "r1",
             "ph_namespace": "phantom1",
             "force_filter_alpha": r1_force_filter_alpha,
+            "force_escala": ParameterValue(r1_force_escala, value_type=float),
         }],
         condition=IfCondition(launch_feedback),
     )
@@ -167,6 +171,7 @@ def generate_launch_description():
             "namespace": "r2",
             "ph_namespace": "phantom2",
             "force_filter_alpha": r2_force_filter_alpha,
+            "force_escala": ParameterValue(r2_force_escala, value_type=float),
         }],
         condition=IfCondition(launch_feedback),
     )
@@ -248,6 +253,12 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "r2_force_filter_alpha", default_value="0.2", description="LPF alpha for r2 feedback (0..1)"
+        ),
+        DeclareLaunchArgument(
+            "r1_force_escala", default_value="0.0075", description="Force scale (force_escala) for r1 feedback"
+        ),
+        DeclareLaunchArgument(
+            "r2_force_escala", default_value="0.0075", description="Force scale (force_escala) for r2 feedback"
         ),
         DeclareLaunchArgument(
             "r1_initial_controller", default_value="forward_position_controller", description="Initial controller for robot 1"

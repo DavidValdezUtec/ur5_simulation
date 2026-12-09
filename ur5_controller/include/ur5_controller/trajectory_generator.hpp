@@ -22,7 +22,9 @@ public:
     double wn,
     double c0,
     double time_elapsed,
-    int grafica);
+    int grafica,
+    const Eigen::Vector3d& waypoint = Eigen::Vector3d::Zero(),
+    double duration = 5.0);
 };
 
 }  // namespace ur5_controller

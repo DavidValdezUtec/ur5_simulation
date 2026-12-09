@@ -25,8 +25,10 @@ from action_msgs.msg import GoalStatus
 from builtin_interfaces.msg import Duration
 from control_msgs.action import FollowJointTrajectory
 from controller_manager_msgs.srv import ListControllers, SwitchController
-from omni_msgs.msg import OmniState
+from omni_msgs.msg import OmniFeedback, OmniState
 from PyQt5.QtCore import QTimer
+from rcl_interfaces.msg import Parameter as RosParameter, ParameterType, ParameterValue
+from rcl_interfaces.srv import SetParameters
 import rclpy
 from rclpy.action import ActionClient
 from rclpy.executors import SingleThreadedExecutor
@@ -100,9 +102,15 @@ class RobotMonitor:
         self._list_clients = {}
         self._switch_clients = {}
         self._home_clients = {}
+        self._feedback_pubs = {}
+        self._feedback_param_clients = {}
         for robot_id in robot_ids:
             self.reset(robot_id)
             self._boton_gris[robot_id] = False
+            self._feedback_pubs[robot_id] = self.node.create_publisher(
+                OmniFeedback, f"/{PHANTOM[robot_id]}/force_feedback", 10)
+            self._feedback_param_clients[robot_id] = self.node.create_client(
+                SetParameters, f"/{robot_id}/force_feedback_publisher/set_parameters")
             self.node.create_subscription(
                 JointState, f"/{robot_id}/joint_states",
                 lambda msg, r=robot_id: self._on_joint_states(r, msg), 1)
@@ -179,6 +187,29 @@ class RobotMonitor:
         return "lanzado", f"Lanzado, esperando /{robot_id}/joint_states"
 
     # ----------------------------------------------------------------- STOP
+    def zerar_feedback(self, robot_id):
+        """Envia fuerza cero al haptico de 'robot_id' para evitar que
+        omni_state retenga la ultima fuerza tras detener feedback_node."""
+        pub = self._feedback_pubs.get(robot_id)
+        if pub is not None:
+            pub.publish(OmniFeedback())
+
+    def set_force_escala(self, robot_id, valor):
+        """Actualiza en caliente 'force_escala' en /<robot_id>/force_feedback_publisher
+        si el nodo esta corriendo (no bloquea la UI)."""
+        client = self._feedback_param_clients.get(robot_id)
+        if client is None or not client.service_is_ready():
+            return
+        req = SetParameters.Request()
+        param = RosParameter()
+        param.name = "force_escala"
+        param.value = ParameterValue(
+            type=ParameterType.PARAMETER_DOUBLE,
+            double_value=float(valor),
+        )
+        req.parameters = [param]
+        client.call_async(req)
+
     def detener_movimiento(self, robot_id, on_done):
         """Deja el robot quieto en su posicion actual y con IDLE_CONTROLLER
         activo. No bloquea: on_done(ok, mensaje) se llama al terminar.

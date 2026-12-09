@@ -224,7 +224,7 @@ class RobotsLaunchModule:
             # diferencia que queda es la ruta del yaml en el plugin de
             # Gazebo (simulation_controllers), que Pinocchio ignora.
             f"sim_ignition:={'true' if mode == 'gazebo' else 'false'}",
-            "headless_mode:=true",
+            "headless_mode:=false",
             f"reverse_port:={reverse_port}",
             f"script_sender_port:={script_sender_port}",
             f"trajectory_port:={trajectory_port}",
@@ -254,21 +254,32 @@ class RobotsLaunchModule:
             raise RuntimeError(f"xacro fallo para '{robot_id}': {result.stderr.strip()}")
         return result.stdout
 
-    def escribir_params_controller(self, robot_id, params):
-        """Vuelca 'params' (dict nombre -> valor) a un YAML de parametros en
-        ~/.ros/ur5_panel/, para pasarselo a controller.launch.py via
-        'params_file' (un launch no acepta '-p'). Ademas el robot_description
-        trae ':' y '\"' (ej. xmlns:xacro=\"...\") que el parser YAML de
-        '-p k:=v' de la CLI de ROS 2 puede interpretar mal; volcado con
-        PyYAML se escapa correctamente. La clave '/**' aplica al nodo sin
-        importar su namespace (/rN/ur5_ik_node).
+    def escribir_params_controller(self, robot_id, params, feedback_params=None, servo_params=None):
+        """Vuelca 'params' (y opcionalmente 'feedback_params' y 'servo_params')
+        a un YAML en ~/.ros/ur5_panel/, para pasarselo a controller.launch.py
+        via 'params_file' (un launch no acepta '-p'). Ademas el
+        robot_description trae ':' y '\"' (ej. xmlns:xacro=\"...\") que el
+        parser YAML de '-p k:=v' de la CLI de ROS 2 puede interpretar mal;
+        volcado con PyYAML se escapa correctamente.
+
+        Se separan las secciones por nombre de nodo ('/**/ur5_ik_node',
+        '/**/force_feedback_publisher' y '/**/button_to_servo') en lugar de un
+        unico '/**' para que parametros homonimos no se pisen entre nodos.
         """
         params_dir = os.path.join(os.path.expanduser('~'), '.ros', 'ur5_panel')
         os.makedirs(params_dir, exist_ok=True)
         params_path = os.path.join(params_dir, f'{robot_id}_controller_params.yaml')
 
+        yaml_data = {
+            '/**/ur5_ik_node': {'ros__parameters': params},
+        }
+        if feedback_params is not None:
+            yaml_data['/**/force_feedback_publisher'] = {'ros__parameters': feedback_params}
+        if servo_params is not None:
+            yaml_data['/**/button_to_servo'] = {'ros__parameters': servo_params}
+
         with open(params_path, 'w') as f:
-            yaml.safe_dump({'/**': {'ros__parameters': params}}, f, default_flow_style=False)
+            yaml.safe_dump(yaml_data, f, default_flow_style=False)
         return params_path
 
     def detener(self):

@@ -65,6 +65,8 @@ class UIMenuMixin:
                 "script_sender_port": "50002",
                 "trajectory_port": "50003",
                 "script_command_port": "50004",
+                "ft_topic": "",
+                "servo_topic": "",
                 "pos_x": "0.0",
                 "pos_y": "0.9",
                 "pos_z": "0.0",
@@ -82,6 +84,12 @@ class UIMenuMixin:
                     "geomagic_topic":"/phantom1/pose",
                     "csv_log_enable":"true",
                     "traj_mode":"1",
+                    "traj_A":"[0.1, 0.1, 0.1]",
+                    "traj_c0":"0.5",
+                    "traj_wn":"1.0",
+                    "traj_waypoint":"[0.0, 0.5, 0.4]",
+                    "traj_duration":"5.0",
+                    "ctrl_hz":"500.0",
                     "q_target":"[-1.57, -1.90771733, 1.57, -1.777, -1.57, 0.0]",
                     "map_x":"0",
                     "map_y":"1",
@@ -98,7 +106,9 @@ class UIMenuMixin:
                     "controller_type":"QP",
                     "lambda":"[20.0,20.0,20.0,20.0,20.0,20.0]",
                     "k":"[60.0,60.0,60.0,60.0,60.0,60.0,60.0]",
-                    "alpha":"10.0"
+                    "alpha":"10.0",
+                    "force_escala":"0.0075",
+                    "force_filter_alpha":"0.2"
                 }
             },
             "r2": {
@@ -115,6 +125,8 @@ class UIMenuMixin:
                 "script_sender_port": "50012",
                 "trajectory_port": "50013",
                 "script_command_port": "50014",
+                "ft_topic": "",
+                "servo_topic": "",
                 "pos_x": "0.0",
                 "pos_y": "-0.9",
                 "pos_z": "0.0",
@@ -127,6 +139,12 @@ class UIMenuMixin:
                     "geomagic_topic":"/phantom2/pose",
                     "csv_log_enable":"true",
                     "traj_mode":"1",
+                    "traj_A":"[0.1, 0.1, 0.1]",
+                    "traj_c0":"0.5",
+                    "traj_wn":"1.0",
+                    "traj_waypoint":"[0.0, -0.5, 0.4]",
+                    "traj_duration":"5.0",
+                    "ctrl_hz":"500.0",
                     "q_target":"[1.57, -1.90771733, 1.57, -1.777, -1.57, 0.0]",
                     "map_x":"0",
                     "map_y":"1",
@@ -143,7 +161,9 @@ class UIMenuMixin:
                     "controller_type":"QP",
                     "lambda":"[20.0,20.0,20.0,20.0,20.0,20.0]",
                     "k":"[60.0,60.0,60.0,60.0,60.0,60.0,60.0]",
-                    "alpha":"10.0"
+                    "alpha":"10.0",
+                    "force_escala":"0.0075",
+                    "force_filter_alpha":"0.2"
                 }
             },
         }

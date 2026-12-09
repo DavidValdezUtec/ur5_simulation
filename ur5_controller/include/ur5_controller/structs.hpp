@@ -113,10 +113,12 @@ struct NodeConfig
   std::string trayectoria = "cicloide creciente"; // Descripción textual (legacy)
 
   // ------------------------------------------------------------------
-  // Waypoints de trayectoria personalizada (no implementado aún)
+  // Waypoint cartesiano absoluto (traj_mode = 4)
+  // Parámetros leídos de ROS params: traj_waypoint, traj_duration
   // ------------------------------------------------------------------
-  std::vector<double> trajectory_waypoints;  // Reservado para futuras trayectorias definidas por puntos
-  double trajectory_duration = 5.0;          // Duración total de trayectoria de waypoints
+  Eigen::Vector3d traj_waypoint {0.0, 0.5, 0.4}; // Coordenada destino [x, y, z] en marco 'world' (m)
+  std::vector<double> trajectory_waypoints;      // Reservado para futuras trayectorias multipunto
+  double trajectory_duration = 5.0;              // Tiempo (s) para alcanzar el waypoint
 
   // ------------------------------------------------------------------
   // CSV Logging

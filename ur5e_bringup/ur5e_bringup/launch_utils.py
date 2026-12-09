@@ -1,7 +1,8 @@
 """
 Utilidades compartidas por los launch de ur5e_bringup:
-  - multi_ur5e.launch.py      (robots reales / use_fake_hardware)
-  - multi_ur5e_sim.launch.py  (Gazebo / Ignition Fortress)
+  - multi_ur5e.launch.py       (robots reales / use_fake_hardware)
+  - multi_ur5e_sim.launch.py   (Gazebo / Ignition Fortress)
+  - multi_ur5e_view.launch.py  (solo visualizacion con RViz + joint_state_publisher_gui)
 
 Se instalan como modulo Python del paquete (setup.py -> find_packages), asi
 que los launch los importan con 'from ur5e_bringup.launch_utils import ...'.

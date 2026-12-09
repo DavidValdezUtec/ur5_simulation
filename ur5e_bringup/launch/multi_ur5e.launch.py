@@ -255,8 +255,8 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             "headless_mode",
-            default_value="true",
-            description="Modo headless del driver UR (sin usar la URCap externa).",
+            default_value="false",
+            description="Modo headless del driver UR (true: sin URCap External Control; false: espera la URCap en reverse_port).",
         ),
         DeclareLaunchArgument(
             "launch_dashboard_client",

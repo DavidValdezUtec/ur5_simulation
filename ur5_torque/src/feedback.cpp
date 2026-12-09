@@ -4,12 +4,16 @@
 #include <geometry_msgs/msg/vector3.hpp>
 #include <geometry_msgs/msg/wrench_stamped.hpp>
 #include <omni_msgs/msg/omni_feedback.hpp>
+#include <rcl_interfaces/msg/set_parameters_result.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
+#include <std_msgs/msg/float64_multi_array.hpp>
 
 
 #include <iostream>
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <cmath>
 #include <fstream>
 #include <memory>
 #include <sstream>
@@ -77,11 +81,15 @@ static bool ends_with(const std::string& str, const std::string& suffix) {
 class FuerzaFeedback : public rclcpp::Node {
 public:
     FuerzaFeedback() : Node("force_feedback_publisher") {
-        // Declarar parámetros de namespace
+        // Declarar parámetros de namespace y sensor F/T
         namespace_ = this->declare_parameter<std::string>("namespace", "");
         std::string phantom_namespace = this->declare_parameter<std::string>("ph_namespace", "phantom");
+        std::string ft_topic_param = this->declare_parameter<std::string>("ft_topic", "");
         force_filter_alpha_ = this->declare_parameter<double>("force_filter_alpha", 0.2);
         force_filter_alpha_ = std::clamp(force_filter_alpha_, 0.0, 1.0);
+        force_escala_ = this->declare_parameter<double>("force_escala", 0.0075);
+        force_timeout_sec_ = std::max(0.05, this->declare_parameter<double>("force_timeout_sec", 0.5));
+        filter_pub_hz_ = this->declare_parameter<double>("filter_pub_hz", 100.0);
 
         // Declarar parámetros de mapeo de ejes de traslación
         map_pos_ = {static_cast<int>(this->declare_parameter<double>("map_x", 2.0)),
@@ -91,8 +99,16 @@ public:
                      this->declare_parameter<double>("sign_y", 1.0),
                      this->declare_parameter<double>("sign_z", 1.0)};
 
-        // Crear el topic de estado de articulaciones
-        std::string force_torque_topic = namespace_.empty() ? std::string("/force_torque_sensor_broadcaster/wrench") : std::string("/"+namespace_+"/force_torque_sensor_broadcaster/wrench");
+        // Tópico de fuerza/torque: si 'ft_topic' se especifica (ej. sensor
+        // externo conectado aparte en un UR5 CB3), tiene prioridad; si no, se
+        // usa force_torque_sensor_broadcaster/wrench (UR5e real y Gazebo).
+        if (!ft_topic_param.empty()) {
+            force_torque_topic_ = ft_topic_param;
+        } else {
+            force_torque_topic_ = namespace_.empty()
+                ? std::string("/force_torque_sensor_broadcaster/wrench")
+                : std::string("/" + namespace_ + "/force_torque_sensor_broadcaster/wrench");
+        }
         std::string joint_states_topic = namespace_.empty() ? std::string("/joint_states") : std::string("/"+namespace_+"/joint_states");
         // El URDF puede llegar ya resuelto (post-xacro) vía el parámetro
         // estándar 'robot_description', o via 'urdf_path' (archivo). Si
@@ -118,28 +134,185 @@ public:
         }
 
         initializeUR5(model, data, tool_frame_id, urdf_xml, sensor_frame_name);
+        RCLCPP_INFO(this->get_logger(),
+            "Feedback háptico inicializado: sensor='%s', frame='%s', salida='/%s/force_feedback', force_escala=%.5f",
+            force_torque_topic_.c_str(), sensor_frame_name.c_str(), phantom_namespace.c_str(), force_escala_);
+
+        param_callback_handle_ = this->add_on_set_parameters_callback(
+            std::bind(&FuerzaFeedback::on_parameters_set, this, std::placeholders::_1));
+
+        std::string filter_state_topic = namespace_.empty()
+            ? std::string("/force_feedback_publisher/filter_state")
+            : std::string("/" + namespace_ + "/force_feedback_publisher/filter_state");
         force_feedback_pub_ = this->create_publisher<omni_msgs::msg::OmniFeedback>("/"+phantom_namespace+"/force_feedback", 10);
-        ur5e_force_sub_ = this->create_subscription<geometry_msgs::msg::WrenchStamped>(force_torque_topic, 10,
+        filter_state_pub_ = this->create_publisher<std_msgs::msg::Float64MultiArray>(filter_state_topic, 10);
+        ur5e_force_sub_ = this->create_subscription<geometry_msgs::msg::WrenchStamped>(force_torque_topic_, 10,
             std::bind(&FuerzaFeedback::ur5e_force_callback, this, std::placeholders::_1)); 
         joint_states_sub_ = this->create_subscription<sensor_msgs::msg::JointState>(joint_states_topic, 10, std::bind(&FuerzaFeedback::update_joint_positions, this, std::placeholders::_1));
         timer_ = this->create_wall_timer(
             std::chrono::milliseconds(100), std::bind(&FuerzaFeedback::publish_force_feedback, this));
     }
 private:
+    rcl_interfaces::msg::SetParametersResult on_parameters_set(
+        const std::vector<rclcpp::Parameter>& params)
+    {
+        rcl_interfaces::msg::SetParametersResult result;
+        result.successful = true;
+        result.reason = "";
+
+        double new_escala = force_escala_;
+        double new_alpha = force_filter_alpha_;
+        Eigen::Vector3i new_map = map_pos_;
+        Eigen::Vector3d new_sign = sign_pos_;
+
+        for (const auto& p : params) {
+            const auto& name = p.get_name();
+            if (name == "force_escala") {
+                if (p.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE) {
+                    result.successful = false;
+                    result.reason = "force_escala debe ser double";
+                    return result;
+                }
+                const double v = p.as_double();
+                if (!std::isfinite(v) || v < 0.0) {
+                    result.successful = false;
+                    result.reason = "force_escala debe ser finito y >= 0.0";
+                    return result;
+                }
+                new_escala = v;
+            } else if (name == "force_filter_alpha") {
+                if (p.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE) {
+                    result.successful = false;
+                    result.reason = "force_filter_alpha debe ser double";
+                    return result;
+                }
+                const double v = p.as_double();
+                if (!std::isfinite(v) || v < 0.0 || v > 1.0) {
+                    result.successful = false;
+                    result.reason = "force_filter_alpha debe estar en [0.0, 1.0]";
+                    return result;
+                }
+                new_alpha = v;
+            } else if (name == "map_x" || name == "map_y" || name == "map_z") {
+                if (p.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE) {
+                    result.successful = false;
+                    result.reason = name + " debe ser double (0.0, 1.0 o 2.0)";
+                    return result;
+                }
+                const int idx = static_cast<int>(std::lround(p.as_double()));
+                if (idx < 0 || idx > 2) {
+                    result.successful = false;
+                    result.reason = name + " debe estar en [0, 2]";
+                    return result;
+                }
+                if (name == "map_x") new_map.x() = idx;
+                else if (name == "map_y") new_map.y() = idx;
+                else new_map.z() = idx;
+            } else if (name == "sign_x" || name == "sign_y" || name == "sign_z") {
+                if (p.get_type() != rclcpp::ParameterType::PARAMETER_DOUBLE) {
+                    result.successful = false;
+                    result.reason = name + " debe ser double (+1.0 o -1.0)";
+                    return result;
+                }
+                const double s = p.as_double();
+                if (!(s == 1.0 || s == -1.0)) {
+                    result.successful = false;
+                    result.reason = name + " debe ser 1.0 o -1.0";
+                    return result;
+                }
+                if (name == "sign_x") new_sign.x() = s;
+                else if (name == "sign_y") new_sign.y() = s;
+                else new_sign.z() = s;
+            }
+        }
+
+        force_escala_ = new_escala;
+        force_filter_alpha_ = new_alpha;
+        map_pos_ = new_map;
+        sign_pos_ = new_sign;
+        RCLCPP_INFO(this->get_logger(),
+            "Parámetros de feedback actualizados: force_escala=%.5f, alpha=%.2f",
+            force_escala_, force_filter_alpha_);
+        return result;
+    }
+
+    void publish_zero_force() {
+        auto zero_msg = omni_msgs::msg::OmniFeedback();
+        zero_msg.force.x = 0.0;
+        zero_msg.force.y = 0.0;
+        zero_msg.force.z = 0.0;
+        zero_msg.position.x = 0.0;
+        zero_msg.position.y = 0.0;
+        zero_msg.position.z = 0.0;
+        force_feedback_pub_->publish(zero_msg);
+    }
+
     void ur5e_force_callback(const geometry_msgs::msg::WrenchStamped::SharedPtr msg) {
         const auto & raw_force = msg->wrench.force;
+        const auto & raw_torque = msg->wrench.torque;
+
+        // Descartar NaN / Inf (p. ej. mock_components en fake_hardware o
+        // sensor aún no inicializado): std::min(3.3, NaN) devolvería +3.3 N.
+        if (!std::isfinite(raw_force.x) || !std::isfinite(raw_force.y) || !std::isfinite(raw_force.z)) {
+            RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                "Lectura de fuerza no finita (NaN/Inf) en '%s'; se descarta.",
+                force_torque_topic_.c_str());
+            return;
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        if (has_valid_force_) {
+            const double dt = std::chrono::duration<double>(now - last_force_rx_time_).count();
+            if (dt > 1e-5 && dt < 0.5) {
+                const double inst_hz = 1.0 / dt;
+                measured_fs_hz_ = (measured_fs_hz_ <= 0.0)
+                    ? inst_hz
+                    : (0.05 * inst_hz + 0.95 * measured_fs_hz_);
+            }
+        }
+        last_force_rx_time_ = now;
+        has_valid_force_ = true;
+
+        const double tx = std::isfinite(raw_torque.x) ? raw_torque.x : 0.0;
+        const double ty = std::isfinite(raw_torque.y) ? raw_torque.y : 0.0;
+        const double tz = std::isfinite(raw_torque.z) ? raw_torque.z : 0.0;
 
         // Filtro pasa-bajos de 1er orden: y = a*x + (1-a)*y_prev
         if (!force_filter_initialized_ || force_filter_alpha_ >= 1.0) {
             last_ur5e_force_ = raw_force;
+            last_ur5e_torque_.x = tx;
+            last_ur5e_torque_.y = ty;
+            last_ur5e_torque_.z = tz;
             force_filter_initialized_ = true;
-            return;
+        } else {
+            const double a = force_filter_alpha_;
+            last_ur5e_force_.x = a * raw_force.x + (1.0 - a) * last_ur5e_force_.x;
+            last_ur5e_force_.y = a * raw_force.y + (1.0 - a) * last_ur5e_force_.y;
+            last_ur5e_force_.z = a * raw_force.z + (1.0 - a) * last_ur5e_force_.z;
+            last_ur5e_torque_.x = a * tx + (1.0 - a) * last_ur5e_torque_.x;
+            last_ur5e_torque_.y = a * ty + (1.0 - a) * last_ur5e_torque_.y;
+            last_ur5e_torque_.z = a * tz + (1.0 - a) * last_ur5e_torque_.z;
         }
 
-        const double a = force_filter_alpha_;
-        last_ur5e_force_.x = a * raw_force.x + (1.0 - a) * last_ur5e_force_.x;
-        last_ur5e_force_.y = a * raw_force.y + (1.0 - a) * last_ur5e_force_.y;
-        last_ur5e_force_.z = a * raw_force.z + (1.0 - a) * last_ur5e_force_.z;
+        // Publicación diezmada (100 Hz por defecto) de lectura cruda + filtrada
+        // para el panel de calibración del filtro en tiempo real.
+        if (filter_pub_hz_ > 0.0) {
+            const double since_pub = std::chrono::duration<double>(now - last_filter_pub_time_).count();
+            if (!filter_pub_initialized_ || since_pub >= (1.0 / filter_pub_hz_)) {
+                last_filter_pub_time_ = now;
+                filter_pub_initialized_ = true;
+                std_msgs::msg::Float64MultiArray state_msg;
+                state_msg.data = {
+                    raw_force.x, raw_force.y, raw_force.z,
+                    tx, ty, tz,
+                    last_ur5e_force_.x, last_ur5e_force_.y, last_ur5e_force_.z,
+                    last_ur5e_torque_.x, last_ur5e_torque_.y, last_ur5e_torque_.z,
+                    measured_fs_hz_,
+                    force_filter_alpha_
+                };
+                filter_state_pub_->publish(state_msg);
+            }
+        }
     }
 
     // Funciones auxiliares para mapeo de joints
@@ -268,28 +441,51 @@ private:
         //    qd_[0], qd_[1], qd_[2], qd_[3], qd_[4], qd_[5]);
     }
 
-    void publish_force_feedback() {        
+    void publish_force_feedback() {
+        // Si no hay sensor conectado (ej. UR5 real sin sensor externo) o
+        // dejó de publicar hace más de force_timeout_sec_, asegurar fuerza 0
+        // y no publicar lecturas obsoletas.
+        const auto now = std::chrono::steady_clock::now();
+        const double age_sec = has_valid_force_
+            ? std::chrono::duration<double>(now - last_force_rx_time_).count()
+            : 0.0;
+        if (!has_valid_force_ || age_sec > force_timeout_sec_) {
+            if (feedback_active_) {
+                publish_zero_force();
+                feedback_active_ = false;
+                force_filter_initialized_ = false;
+                RCLCPP_WARN(this->get_logger(),
+                    "Sin lecturas recientes en '%s' (%.2f s > %.2f s). Fuerza háptica puesta en cero.",
+                    force_torque_topic_.c_str(), age_sec, force_timeout_sec_);
+            } else {
+                RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 5000,
+                    "Esperando datos de sensor F/T en '%s' (publicadores: %zu)...",
+                    force_torque_topic_.c_str(), ur5e_force_sub_->get_publisher_count());
+            }
+            return;
+        }
+
+        if (!joint_map_initialized_) {
+            return;
+        }
+
         auto message = omni_msgs::msg::OmniFeedback();
-        message.force.x = last_ur5e_force_.x;//<std::max(-3.3, std::min(3.3, last_ur5e_force_.x/10));
-        message.force.y = last_ur5e_force_.y;//std::max(-3.3, std::min(3.3, last_ur5e_force_.y/10));
-        message.force.z = last_ur5e_force_.z;//std::max(-3.3, std::min(3.3, last_ur5e_force_.z/10));
-        std::string end_effector_name = "wrist_3_link"; // Nombre del efector final del UR5e
+        message.force.x = last_ur5e_force_.x;
+        message.force.y = last_ur5e_force_.y;
+        message.force.z = last_ur5e_force_.z;
 
         //actualizar la cinemática directa
         pinocchio::forwardKinematics(*model, *data, q_, qd_);
         pinocchio::updateFramePlacements(*model, *data);
 
-        //obtiene la orientación del efector final
+        //obtiene la orientación del efector final (marco del sensor F/T)
         R = data->oMf[tool_frame_id].rotation();
-        std::cout << "Orientación del efector final (matriz de rotación):" << std::endl << R << std::endl;
 
         //obtiene las fuerzas rotadas al sistema de coordenadas global
         Eigen::Vector3d fuerza_efector(message.force.x, message.force.y, message.force.z);
-        Eigen::Vector3d fuerza_base = R.transpose() * fuerza_efector;
-        std::cout << "Fuerza en el efector final (sensor): [" << message.force.x << ", " << message.force.y << ", " << message.force.z << "]" << std::endl;
-        std::cout << "Fuerza en el sistema de coordenadas base: [" << fuerza_base.x() << ", " << fuerza_base.y() << ", " << fuerza_base.z() << "]" << std::endl;
+        Eigen::Vector3d fuerza_base = R * fuerza_efector;
 
-        double escala = 0.075;
+        double escala = force_escala_;
         // Posición (opcional)
         message.position.x = 0.0;
         message.position.y = 0.0;
@@ -303,7 +499,7 @@ private:
         std::array<double, 3> fuerza_mapeada;
         for (int i = 0; i < 3; ++i) {
             int src_idx = map_pos_[i];
-            if (src_idx >= 0 && src_idx < 3) {
+            if (src_idx >= 0 && src_idx < 3 && std::isfinite(fuerza_components[src_idx])) {
                 fuerza_mapeada[i] = sign_pos_[i] * fuerza_components[src_idx] * escala;
             } else {
                 fuerza_mapeada[i] = 0.0;
@@ -311,13 +507,14 @@ private:
         }
         
         // Saturar la fuerza a ±3.3 N por componente
-        message.force.x = std::max(-3.3, std::min(3.3, fuerza_mapeada[0]));
-        message.force.y = std::max(-3.3, std::min(3.3, fuerza_mapeada[1]));
-        message.force.z = std::max(-3.3, std::min(3.3, fuerza_mapeada[2]));
+        message.force.x = std::clamp(fuerza_mapeada[0], -3.3, 3.3);
+        message.force.y = std::clamp(fuerza_mapeada[1], -3.3, 3.3);
+        message.force.z = std::clamp(fuerza_mapeada[2], -3.3, 3.3);
         force_feedback_pub_->publish(message);
-        RCLCPP_INFO(this->get_logger(), "OmniFeedback publicado: Fuerza [%.2f, %.2f, %.2f], Posición [%.2f, %.2f, %.2f]",
-            message.force.x, message.force.y, message.force.z,
-            message.position.x, message.position.y, message.position.z);
+        feedback_active_ = true;
+        RCLCPP_DEBUG(this->get_logger(),
+            "OmniFeedback publicado: Fuerza [%.2f, %.2f, %.2f]",
+            message.force.x, message.force.y, message.force.z);
     }
 
 
@@ -331,23 +528,36 @@ private:
     bool joint_map_initialized_ = false;
     std::vector<std::string> last_js_names_{};
     std::string namespace_;
+    std::string force_torque_topic_;
     
     // Variables para mapeo de ejes de traslación y rotación
     Eigen::Vector3i map_pos_;  // Mapeo: x<-map_pos_[0], y<-map_pos_[1], z<-map_pos_[2]
     Eigen::Vector3d sign_pos_; // Signos: sx, sy, sz
     double force_filter_alpha_ = 0.2;
+    double force_timeout_sec_ = 0.5;
     bool force_filter_initialized_ = false;
+    bool has_valid_force_ = false;
+    bool feedback_active_ = false;
+    double force_escala_ = 0.0075;
+    double filter_pub_hz_ = 100.0;
+    double measured_fs_hz_ = 0.0;
+    bool filter_pub_initialized_ = false;
+    std::chrono::steady_clock::time_point last_force_rx_time_{};
+    std::chrono::steady_clock::time_point last_filter_pub_time_{};
 
 
     rclcpp::Publisher<omni_msgs::msg::OmniFeedback>::SharedPtr force_feedback_pub_;
+    rclcpp::Publisher<std_msgs::msg::Float64MultiArray>::SharedPtr filter_state_pub_;
     rclcpp::Subscription<geometry_msgs::msg::WrenchStamped>::SharedPtr ur5e_force_sub_;
     rclcpp::TimerBase::SharedPtr timer_;
     geometry_msgs::msg::Vector3 last_ur5e_force_;
+    geometry_msgs::msg::Vector3 last_ur5e_torque_;
     std::unique_ptr<pinocchio::Model> model; // declarar puntero único para el modelo
     std::unique_ptr<pinocchio::Data> data; // declarar puntero único para los datos  
     pinocchio::FrameIndex tool_frame_id; 
     sensor_msgs::msg::JointState::SharedPtr last_joint_state_;    
     rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_states_sub_;
+    rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr param_callback_handle_;
 
 
 

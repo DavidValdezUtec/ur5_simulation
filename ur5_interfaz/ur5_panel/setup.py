@@ -30,6 +30,7 @@ setup(
     entry_points={
         'console_scripts': [
             'panel = ur5_panel.panel:main',
+            'calibrador_ft = ur5_panel.modulos.calibrador_ft:main',
         ],
     },
 )

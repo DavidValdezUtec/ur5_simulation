@@ -15,204 +15,162 @@ class UIControllerConfigMixin:
     widget_controller_changed mas abajo.
     """
 
-    def set_r1_controller(self):
+    def set_controller(self, robot_id):
         """Arma el tab 'Control' (modo, tipo, mapeos, botones Start/Stop)
-        y 'Advanced' (las 2 matrices de mapeo) de Robot 1. Al final llama
-        cambiar_widget_controller (conecta el combo de modo a
+        y 'Advanced' (las 2 matrices de mapeo) del robot indicado ("r1"/"r2").
+        Al final llama cambiar_widget_controller (conecta el combo de modo a
         widget_controller_changed) y setup_control_config_connections
-        (conecta todo lo demas a r1_control_config). El tipo de robot ("ur")
-        ya no se guarda aca: panel.py:start_controller lo lee directo de
-        r1_config["ur_type"] al armar el comando."""
-        self.r1_controller_layout.addTab(self.r1_controller_widget,"Control")
-        self.r1_controller_layout.addTab(self.r1_controller_adv_widget,"Advanced")
+        (conecta todo lo demas a r{id}_control_config). El tipo de robot ("ur")
+        no se guarda aca: panel.py:start_controller lo lee directo de
+        r{id}_config["ur_type"] al armar el comando."""
+        g = lambda name: getattr(self, f"{robot_id}_{name}") # self.r#_name
+        s = lambda name, value: setattr(self, f"{robot_id}_{name}", value) # self.r#_name = value
+        control_config = g("control_config")
+        controller_widget = g("controller_widget")
 
-
-        # Conectar señal para detectar cambios de pestaña
-        self.r1_controller_layout.currentChanged.connect(self.on_r1_controller_tab_changed)
+        g("controller_layout").addTab(controller_widget, "Control")
+        g("controller_layout").addTab(g("controller_adv_widget"), "Advanced")
 
         #inputs de Controller
-        self.r1_control_mode_input = QComboBox()
-        self.r1_control_mode_input.addItems(self.control_mode_r1)
-        self.r1_trayectories = QComboBox()
-        self.r1_trayectories.addItems(["Curva Helicoidal", "Linea Recta", "Circunferencia"])
-        self.r1_controles = QComboBox(); self.r1_controles.addItems(["Optimizador", "Sliding", "Impedancia"])
-        self.r1_controles.setCurrentText("Optimizador" if self.r1_control_config["controller_type"] == "QP" else ("Sliding" if self.r1_control_config["controller_type"] == "SLD" else "Impedancia"))
-        self.r1_q_target = QLineEdit(); self.r1_q_target.setText(self.r1_control_config["q_target"][1:-1])
-        #self.r1_A_input = QLineEdit(); self.r1_A_input.setText("1.0")
-        self.r1_frequency = QLineEdit(); self.r1_frequency.setText(str(self.r1_control_config.get("ctrl_hz", 100.0)))
-        
+        s("control_mode_input", QComboBox())
+        g("control_mode_input").addItems(getattr(self, f"control_mode_{robot_id}"))
+        s("trayectories", QComboBox()) # self.r#_trayectories = QComboBox()
+        traj_labels = {
+            1: "Curva Helicoidal",
+            2: "Linea Recta",
+            3: "Circunferencia",
+            4: "Waypoint",
+        }
+        g("trayectories").addItems(list(traj_labels.values()))
+        try:
+            modo_traj_inicial = int(float(control_config.get("traj_mode", 1)))
+        except (ValueError, TypeError):
+            modo_traj_inicial = 1
+        g("trayectories").setCurrentText(traj_labels.get(modo_traj_inicial, "Curva Helicoidal"))
+        s("controles", QComboBox())
+        g("controles").addItems(["Optimizador", "Sliding", "Impedancia"])
+        g("controles").setCurrentText("Optimizador" if control_config["controller_type"] == "QP" else ("Sliding" if control_config["controller_type"] == "SLD" else "Impedancia"))
+        s("q_target", QLineEdit()); g("q_target").setText(control_config["q_target"][1:-1])
+        s("force_escala", QLineEdit()); g("force_escala").setText(str(control_config.get("force_escala", "0.0075")))
+        g("force_escala").setToolTip("Escala fuerza -> háptico (parámetro force_escala del feedback_node)")
+        s("frequency", QLineEdit()); g("frequency").setText(str(control_config.get("ctrl_hz", 100.0)))
 
+        # Parámetros de trayectoria periódica/relativa (modos 1, 2, 3) vs Waypoint absoluto (modo 4)
+        s("A", QLineEdit()); g("A").setText(str(control_config["traj_A"]).strip("[]")); g("A").setToolTip("Amplitud / desplazamiento de la trayectoria (x,y,z) en metros"); g("A").setFixedWidth(120)
+        s("c0", QLineEdit()); g("c0").setText(str(control_config["traj_c0"])); g("c0").setToolTip("Constante de cambio"); g("c0").setFixedWidth(40)
+        s("wn", QLineEdit()); g("wn").setText(str(control_config["traj_wn"])); g("wn").setToolTip("Velocidad angular"); g("wn").setFixedWidth(40)
 
-        r1_mode_layout = QGridLayout()
-        r1_adv_mode_layout = QGridLayout()
+        periodic_widget = QWidget()
+        periodic_layout = QHBoxLayout(periodic_widget)
+        periodic_layout.setContentsMargins(0, 0, 0, 0)
+        periodic_layout.addWidget(QLabel("A:")); periodic_layout.addWidget(g("A"))
+        periodic_layout.addWidget(QLabel("c0:")); periodic_layout.addWidget(g("c0"))
+        periodic_layout.addWidget(QLabel("wn:")); periodic_layout.addWidget(g("wn"))
+        periodic_layout.addStretch()
 
-        self.r1_checkbox_safe_trayectory = QCheckBox("Save Trajectory")
-        self.r1_checkbox_safe_trayectory.setChecked(True)
+        s("waypoint", QLineEdit())
+        g("waypoint").setText(str(control_config.get("traj_waypoint", "[0.0, 0.5, 0.4]")).strip("[]"))
+        g("waypoint").setToolTip("Coordenada destino absoluta (x, y, z) en metros en el marco world")
+        g("waypoint").setFixedWidth(135)
+        s("traj_duration", QLineEdit())
+        g("traj_duration").setText(str(control_config.get("traj_duration", "5.0")))
+        g("traj_duration").setToolTip("Tiempo en segundos para llegar al waypoint")
+        g("traj_duration").setFixedWidth(45)
 
+        waypoint_widget = QWidget()
+        waypoint_layout = QHBoxLayout(waypoint_widget)
+        waypoint_layout.setContentsMargins(0, 0, 0, 0)
+        waypoint_layout.addWidget(QLabel("WP (x,y,z):")); waypoint_layout.addWidget(g("waypoint"))
+        waypoint_layout.addWidget(QLabel("T (s):")); waypoint_layout.addWidget(g("traj_duration"))
+        waypoint_layout.addStretch()
+
+        s("graf_stack", QStackedWidget())
+        g("graf_stack").addWidget(periodic_widget)
+        g("graf_stack").addWidget(waypoint_widget)
+        g("graf_stack").setCurrentIndex(1 if modo_traj_inicial == 4 else 0)
+
+        s("graf_layout", QHBoxLayout())
+        g("graf_layout").setContentsMargins(0, 0, 0, 0)
+        s("graf_widget", QWidget()); g("graf_widget").setLayout(g("graf_layout"))
+        g("graf_layout").addWidget(g("graf_stack"))
+
+        mode_layout = QGridLayout()
+        adv_mode_layout = QGridLayout()
+
+        s("checkbox_safe_trayectory", QCheckBox("Save Trajectory"))
+        g("checkbox_safe_trayectory").setChecked(True)
 
         botones_layout = QHBoxLayout()
         botones_widget = QWidget(); botones_widget.setLayout(botones_layout)
-        self.r1_boton_start_controller = QPushButton("Start Controller")
-        self.r1_boton_detener_controller = QPushButton("Stop Controller"); self.r1_boton_detener_controller.setEnabled(False)
+        s("boton_start_controller", QPushButton("Start Controller"))
+        s("boton_detener_controller", QPushButton("Stop Controller")); g("boton_detener_controller").setEnabled(False)
         boton_home = QPushButton("Home")
+
+        g("boton_start_controller").clicked.connect(lambda: self.start_controller(robot_id))
+        g("boton_detener_controller").clicked.connect(lambda: self.stop_controller(robot_id))
+        boton_home.clicked.connect(lambda: self.home_controller(robot_id))
+
+        botones_layout.addWidget(g("boton_start_controller"))
+        botones_layout.addWidget(g("boton_detener_controller"))
         
-        self.r1_boton_start_controller.clicked.connect(lambda: self.start_controller("r1"))
-        self.r1_boton_detener_controller.clicked.connect(lambda: self.stop_controller("r1"))
-        boton_home.clicked.connect(lambda: self.home_controller("r1"))
 
-        botones_layout.addWidget(self.r1_boton_start_controller)
-        botones_layout.addWidget(self.r1_boton_detener_controller)
-
-
-        r1_mode_layout.addWidget(QLabel("Control Mode:"), 0, 0)
-        r1_mode_layout.addWidget(self.r1_control_mode_input, 0, 1)
-        r1_mode_layout.addWidget(boton_home, 3, 0);   r1_mode_layout.addWidget(self.r1_q_target, 3, 1)
-
-        if self.r1_control_mode_input.currentText() == "Trayectoria":
-            r1_mode_layout.addWidget(self.r1_trayectories, 2, 1)
-            
+        mode_layout.addWidget(QLabel("Control Mode:"), 0, 0);  mode_layout.addWidget(g("control_mode_input"), 0, 1)
+        mode_layout.addWidget(g("checkbox_safe_trayectory"), 1, 0);     mode_layout.addWidget(g("controles"), 1, 1)
+        if g("control_mode_input").currentText() == "Trayectoria":
+            mode_layout.addWidget(g("trayectories"), 2, 1)
+            mode_layout.addWidget(g("graf_widget"), 3, 0,1,2)
         else:
-            r1_mode_layout.addWidget(QLabel(""), 2, 0); r1_mode_layout.addWidget(QLabel(""), 2, 1) # Espaciadores para mantener el diseño
-            #r1_mode_layout.addWidget(QLabel(""), 3, 0); r1_mode_layout.addWidget(QLabel(""), 3, 1) # Espaciadores para mantener el diseño
-
-        r1_mode_layout.addWidget(QLabel("Frecuencia:"), 4, 0); r1_mode_layout.addWidget(self.r1_frequency, 4, 1)
-        r1_mode_layout.addWidget(self.r1_checkbox_safe_trayectory, 1, 0)
-        r1_mode_layout.addWidget(self.r1_controles, 1, 1)
-        r1_mode_layout.addWidget(botones_widget, 5, 0, 1, 2)
-
-
-
-        self.r1_linear_widget = self._create_mapping_matrix(
-            key="r1_linear",
-            title="Movimiento Lineal",
-            row_labels=["Joy X", "Joy Y", "Joy Z"],
-            col_labels=["Robot X", "Robot Y", "Robot Z"],
-            initial_selection=[0, 1, 2],
-            parent=self.r1_controller_widget,
-        )
-        # Mantener nombres antiguos por compatibilidad
-        self.r1_linear_invert_checks = self._mapping_matrices["r1_linear"]["invert_checks"]
-        self.r1_linear_map_groups = self._mapping_matrices["r1_linear"]["groups"]
-        self.r1_linear_map_radios = self._mapping_matrices["r1_linear"]["radios"]
-        self.r1_linear_seleccion_actual = self._mapping_matrices["r1_linear"]["selection"]
-
-        self.r1_rot_widget = self._create_mapping_matrix(
-            key="r1_rot",
-            title="Movimiento Rotacional",
-            row_labels=["Joy RX", "Joy RY", "Joy RZ"],
-            col_labels=["Robot RX", "Robot RY", "Robot RZ"],
-            initial_selection=[0, 1, 2],
-            parent=self.r1_controller_widget,
-        )
-        self.r1_rot_invert_checks = self._mapping_matrices["r1_rot"]["invert_checks"]
-        self.r1_rot_map_groups = self._mapping_matrices["r1_rot"]["groups"]
-        self.r1_rot_map_radios = self._mapping_matrices["r1_rot"]["radios"]
-        self.r1_rot_seleccion_actual = self._mapping_matrices["r1_rot"]["selection"]
-
-        r1_adv_mode_layout.addWidget(self.r1_linear_widget, 5, 0, 1, 2)
-        r1_adv_mode_layout.addWidget(self.r1_rot_widget, 6, 0, 1, 2)
-
-
-
-        self.r1_controller_widget.setLayout(r1_mode_layout)
-        self.r1_controller_adv_widget.setLayout(r1_adv_mode_layout)
-
-        self.cambiar_widget_controller("r1")
-        self.setup_control_config_connections("r1")
-
-
-        #inputs de Cartesian
-
-    def set_r2_controller(self):
-        """Igual que set_r1_controller pero para Robot 2."""
-        self.r2_controller_layout.addTab(self.r2_controller_widget, "Controller")
-        self.r2_controller_layout.addTab(self.r2_controller_adv_widget, "Advanced")
-        #inputs de Controller
-        self.r2_control_mode_input = QComboBox()
-        self.r2_control_mode_input.addItems(self.control_mode_r2)
-        self.r2_trayectories = QComboBox()
-        self.r2_trayectories.addItems(["Curva Helicoidal", "Linea Recta", "Circunferencia"])
-        self.r2_controles = QComboBox(); self.r2_controles.addItems(["Optimizador", "Sliding", "Impedancia"])
-        self.r2_controles.setCurrentText("Optimizador" if self.r2_control_config["controller_type"] == "QP" else ("Sliding" if self.r2_control_config["controller_type"] == "SLD" else "Impedancia"))
-        self.r2_q_target = QLineEdit(); self.r2_q_target.setText(self.r2_control_config["q_target"][1:-1])
-        self.r2_frequency = QLineEdit(); self.r2_frequency.setText(str(self.r2_control_config.get("ctrl_hz", 100.0)))
-
-
-        r2_mode_layout = QGridLayout()
-        r2_adv_mode_layout = QGridLayout()
-
-        self.r2_checkbox_safe_trayectory = QCheckBox("Save Trajectory")
-        self.r2_checkbox_safe_trayectory.setChecked(True)
-
-        botones_layout = QHBoxLayout()
-        botones_widget = QWidget(); botones_widget.setLayout(botones_layout)
-        self.r2_boton_start_controller = QPushButton("Start Controller")
-        self.r2_boton_start_controller.clicked.connect(lambda: self.start_controller("r2"))
+            mode_layout.addWidget(QLabel(""), 2, 0);        mode_layout.addWidget(QLabel(""), 2, 1) # Espaciadores para mantener el diseño
+            mode_layout.addWidget(QLabel(""), 3, 0,1,2) # Espaciadores para mantener el diseño
         
-        self.r2_boton_detener_controller = QPushButton("Stop Controller"); self.r2_boton_detener_controller.setEnabled(False)
-        self.r2_boton_detener_controller.clicked.connect(lambda: self.stop_controller("r2"))
-        boton_home = QPushButton("Home")
-        boton_home.clicked.connect(lambda: self.home_controller("r2"))
+        mode_layout.addWidget(boton_home, 4, 0);            mode_layout.addWidget(g("q_target"), 4, 1)
 
-        botones_layout.addWidget(self.r2_boton_start_controller)
-        botones_layout.addWidget(self.r2_boton_detener_controller)
+        mode_layout.addWidget(QLabel("Frecuencia:"), 5, 0); mode_layout.addWidget(g("frequency"), 5, 1)
+        mode_layout.addWidget(QLabel("Escala de fuerza:"), 6, 0); mode_layout.addWidget(g("force_escala"), 6, 1)
+        
+        mode_layout.addWidget(botones_widget, 7, 0, 1, 2)
 
-        r2_mode_layout.addWidget(QLabel("Control Mode:"), 0, 0)
-        r2_mode_layout.addWidget(self.r2_control_mode_input, 0, 1)
-        r2_mode_layout.addWidget(QLabel("Frecuencia:"), 4, 0)
-        r2_mode_layout.addWidget(self.r2_frequency, 4, 1)
-        r2_mode_layout.addWidget(boton_home, 3, 0)
-        r2_mode_layout.addWidget(self.r2_q_target, 3, 1)
+        for tipo, title, joy, robot, ejes in (
+            ("linear", "Movimiento Lineal", ["Joy X", "Joy Y", "Joy Z"], ["Robot X", "Robot Y", "Robot Z"], ["x", "y", "z"]),
+            ("rot", "Movimiento Rotacional", ["Joy RX", "Joy RY", "Joy RZ"], ["Robot RX", "Robot RY", "Robot RZ"], ["roll", "pitch", "yaw"]),
+        ):
+            key = f"{robot_id}_{tipo}"
+            # Valores guardados (map_*/sign_*); si no son una permutacion valida, 0,1,2
+            try:
+                guardado = [int(float(control_config[f"map_{e}"])) for e in ejes]
+            except (KeyError, ValueError, TypeError):
+                guardado = []
+            if sorted(guardado) != [0, 1, 2]:
+                guardado = [0, 1, 2]
+            s(f"{tipo}_widget", self._create_mapping_matrix(
+                key=key,
+                title=title,
+                row_labels=joy,
+                col_labels=robot,
+                initial_selection=guardado,
+                parent=controller_widget,
+            ))
+            # Mantener nombres antiguos por compatibilidad
+            data = self._mapping_matrices[key]
+            for check, e in zip(data["invert_checks"], ejes):
+                try:
+                    check.setChecked(float(control_config[f"sign_{e}"]) < 0)
+                except (KeyError, ValueError, TypeError):
+                    pass
+            s(f"{tipo}_invert_checks", data["invert_checks"])
+            s(f"{tipo}_map_groups", data["groups"])
+            s(f"{tipo}_map_radios", data["radios"])
+            s(f"{tipo}_seleccion_actual", data["selection"])
 
-        if self.r2_control_mode_input.currentText() == "Trayectoria" :
-            #r2_mode_layout.addWidget(QLabel("Trajectory Type:"), 2, 0)
-            r2_mode_layout.addWidget(self.r2_trayectories, 2, 1)
-            
-        else:
-            r2_mode_layout.addWidget(QLabel(""), 2, 0); r2_mode_layout.addWidget(QLabel(""), 2, 1) # Espaciadores para mantener el diseño
-            #r2_mode_layout.addWidget(QLabel(""), 3, 0); r2_mode_layout.addWidget(QLabel(""), 3, 1) # Espaciadores para mantener el diseño
+        adv_mode_layout.addWidget(g("linear_widget"), 5, 0, 1, 2)
+        adv_mode_layout.addWidget(g("rot_widget"), 6, 0, 1, 2)
 
-        r2_mode_layout.addWidget(self.r2_checkbox_safe_trayectory, 1, 0)
-        r2_mode_layout.addWidget(self.r2_controles, 1, 1)
-        r2_mode_layout.addWidget(botones_widget, 5, 0, 1, 2)
+        controller_widget.setLayout(mode_layout)
+        g("controller_adv_widget").setLayout(adv_mode_layout)
 
+        self.cambiar_widget_controller(robot_id)
+        self.setup_control_config_connections(robot_id)
 
-
-        self.r2_linear_widget = self._create_mapping_matrix(
-            key="r2_linear",
-            title="Movimiento Lineal",
-            row_labels=["Joy X", "Joy Y", "Joy Z"],
-            col_labels=["Robot X", "Robot Y", "Robot Z"],
-            initial_selection=[0, 1, 2],
-            parent=self.r2_controller_widget,
-        )
-        self.r2_linear_invert_checks = self._mapping_matrices["r2_linear"]["invert_checks"]
-        self.r2_linear_map_groups = self._mapping_matrices["r2_linear"]["groups"]
-        self.r2_linear_map_radios = self._mapping_matrices["r2_linear"]["radios"]
-        self.r2_linear_seleccion_actual = self._mapping_matrices["r2_linear"]["selection"]
-
-
-        self.r2_rot_widget = self._create_mapping_matrix(
-            key="r2_rot",
-            title="Movimiento Rotacional",
-            row_labels=["Joy RX", "Joy RY", "Joy RZ"],
-            col_labels=["Robot RX", "Robot RY", "Robot RZ"],
-            initial_selection=[0, 1, 2],
-            parent=self.r2_controller_widget,
-        )
-        self.r2_rot_invert_checks = self._mapping_matrices["r2_rot"]["invert_checks"]
-        self.r2_rot_map_groups = self._mapping_matrices["r2_rot"]["groups"]
-        self.r2_rot_map_radios = self._mapping_matrices["r2_rot"]["radios"]
-        self.r2_rot_seleccion_actual = self._mapping_matrices["r2_rot"]["selection"]
-
-
-        r2_adv_mode_layout.addWidget(self.r2_linear_widget, 5, 0, 1, 2)
-        r2_adv_mode_layout.addWidget(self.r2_rot_widget, 6, 0, 1, 2)
-
-        self.r2_controller_widget.setLayout(r2_mode_layout)
-        self.r2_controller_adv_widget.setLayout(r2_adv_mode_layout)
-        self.cambiar_widget_controller("r2")
-        self.setup_control_config_connections("r2")
 
     def setup_control_config_connections(self, robot_id):
         """Conecta los combos (modo/trayectoria/tipo de controlador) y las
@@ -222,18 +180,54 @@ class UIControllerConfigMixin:
         getattr(self, f"{robot_id}_control_mode_input").currentTextChanged.connect(
             lambda text, r_id=robot_id: self.update_control_config(r_id, 'geomagic', "true" if text == "Teleoperation" else "false")
         )
-        getattr(self, f"{robot_id}_trayectories").currentTextChanged.connect(
-            lambda text, r_id=robot_id: self.update_control_config(r_id, 'traj_mode', 1.0 if text=="Curva Helicoidal" else (2.0 if text == "Linea Recta" else 3) )
-        )
+        traj_mode_by_text = {
+            "Curva Helicoidal": 1,
+            "Linea Recta": 2,
+            "Circunferencia": 3,
+            "Waypoint": 4,
+        }
+        def _on_traj_changed(text, r_id=robot_id):
+            modo = traj_mode_by_text.get(text, 1)
+            self.update_control_config(r_id, 'traj_mode', modo)
+            getattr(self, f"{r_id}_graf_stack").setCurrentIndex(1 if modo == 4 else 0)
+
+        getattr(self, f"{robot_id}_trayectories").currentTextChanged.connect(_on_traj_changed)
         getattr(self,f"{robot_id}_controles").currentTextChanged.connect(
             lambda text, r_id=robot_id: self.update_control_config(r_id,'controller_type', "QP" if text=="Optimizador" else ("SLD" if text == "Sliding" else "IMP"))
         )
         getattr(self,f"{robot_id}_q_target").textChanged.connect(
             lambda text, r_id=robot_id: self.update_control_config(r_id,'q_target', f"[{text}]")
         )
+        getattr(self,f"{robot_id}_A").textChanged.connect(
+            lambda text, r_id=robot_id: self.update_control_config(r_id,'traj_A', f"[{text}]")
+        )
+        getattr(self,f"{robot_id}_c0").textChanged.connect(
+            lambda text, r_id=robot_id: self.update_control_config(r_id,'traj_c0', float(text) if text else None)
+        )
+        getattr(self,f"{robot_id}_wn").textChanged.connect(
+            lambda text, r_id=robot_id: self.update_control_config(r_id,'traj_wn', float(text) if text else None)
+        )
+        getattr(self,f"{robot_id}_waypoint").textChanged.connect(
+            lambda text, r_id=robot_id: self.update_control_config(r_id,'traj_waypoint', f"[{text}]")
+        )
+        getattr(self,f"{robot_id}_traj_duration").textChanged.connect(
+            lambda text, r_id=robot_id: self.update_control_config(r_id,'traj_duration', text.strip() if text.strip() else "5.0")
+        )
         getattr(self,f"{robot_id}_frequency").textChanged.connect(
             lambda text, r_id=robot_id: self.update_control_config(r_id,'ctrl_hz', float(text) if text else 100.0)
         )
+
+        def _on_force_escala(text, r_id=robot_id):
+            try:
+                val = float(text)
+            except ValueError:
+                return  # ignora texto incompleto/invalido mientras se escribe
+            if val < 0.0:
+                return
+            self.update_control_config(r_id, 'force_escala', text.strip())
+            if hasattr(self, 'monitor'):
+                self.monitor.set_force_escala(r_id, val)
+        getattr(self,f"{robot_id}_force_escala").textChanged.connect(_on_force_escala)
 
         linear_data = self._mapping_matrices.get(f"{robot_id}_linear")
         if linear_data:
@@ -340,33 +334,33 @@ class UIControllerConfigMixin:
         haya en las filas 2-3 del grid del controlador y pone lo que
         corresponde al nuevo modo: en Teleoperation, espaciadores vacios; en
         Trayectoria, el combo de tipo de trayectoria + el campo Q Target.
-        Depende de que set_r1_controller/set_r2_controller hayan puesto algo
+        Depende de que set_controller haya puesto algo
         en esas posiciones exactas del grid (2,1)/(3,0)/(3,1) al construirlo."""
         if new_mode == self.control_mode_r1[0]: #new_mode = "Teleoperation"
             getattr(self, f"{robot_id}_controller_widget").layout().itemAtPosition(2, 1).widget().setParent(None) # Elimina el widget actual en esa posición
-            #getattr(self, f"{robot_id}_controller_widget").layout().itemAtPosition(3, 0).widget().setParent(None) # Elimina el widget de "Save Trajectory"
+            getattr(self, f"{robot_id}_controller_widget").layout().itemAtPosition(3, 0).widget().setParent(None) # Elimina el widget de "Save Trajectory"
             #getattr(self, f"{robot_id}_controller_widget").layout().itemAtPosition(3, 1).widget().setParent(None) # Elimina el widget de botones
             getattr(self, f"{robot_id}_controller_widget").layout().addWidget(QLabel(""), 2, 0) # Espaciador para mantener el diseño
             getattr(self, f"{robot_id}_controller_widget").layout().addWidget(QLabel(""), 2, 1) # Espaciador para mantener el diseño
-            # getattr(self, f"{robot_id}_controller_widget").layout().addWidget(QLabel(""), 3, 0) # Espaciador para mantener el diseño
+            getattr(self, f"{robot_id}_controller_widget").layout().addWidget(QLabel(""), 3, 0 ,1 , 2) # Espaciador para mantener el diseño
             # getattr(self, f"{robot_id}_controller_widget").layout().addWidget(QLabel(""), 3, 1) # Espaciador para mantener el diseño
 
         elif new_mode == self.control_mode_r1[1]:
             getattr(self, f"{robot_id}_controller_widget").layout().itemAtPosition(2, 1).widget().setParent(None) # Elimina el widget actual en esa posición
             getattr(self, f"{robot_id}_controller_widget").layout().addWidget(getattr(self, f"{robot_id}_trayectories"), 2, 1)
-            # getattr(self, f"{robot_id}_controller_widget").layout().itemAtPosition(3, 0).widget().setParent(None) # Elimina el widget de "Save Trajectory"
+            getattr(self, f"{robot_id}_controller_widget").layout().itemAtPosition(3, 0).widget().setParent(None) # Elimina el widget de "Save Trajectory"
             # getattr(self, f"{robot_id}_controller_widget").layout().itemAtPosition(3, 1).widget().setParent(None) # Elimina el widget de botones
-            # getattr(self, f"{robot_id}_controller_widget").layout().addWidget(QPushButton("Home"), 3, 0) # Espaciador para mantener el diseño
+            getattr(self, f"{robot_id}_controller_widget").layout().addWidget(getattr(self, f"{robot_id}_graf_widget"), 3, 0, 1, 2) # Espaciador para mantener el diseño
             # getattr(self, f"{robot_id}_controller_widget").layout().addWidget(getattr(self, f"{robot_id}_q_target"), 3, 1)
 
     def set_controller_menu(self):
-        """Punto de entrada de la sección: arma set_r1_controller/
-        set_r2_controller y los cuelga en la pestaña 2 (llamado desde
+        """Punto de entrada de la sección: arma set_controller
+        para r1 y r2 y los cuelga en la pestaña 2 (llamado desde
         setup_ui, después de setup_menu())."""
         self.robots_controller_layout.addWidget(self.r1_controller_layout)
         self.robots_controller_layout.addWidget(self.r2_controller_layout)
-        self.set_r1_controller()
-        self.set_r2_controller()
+        self.set_controller("r1")
+        self.set_controller("r2")
 
     def home_controller(self, robot_id, on_done=None):
         """Lleva el robot a q_target (campo junto al boton Home) y al

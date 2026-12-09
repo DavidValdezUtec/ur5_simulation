@@ -102,12 +102,19 @@ def load_config(defaults):
 
     # La migracion va ANTES de mezclar con 'defaults': si no, el 'mode' por
     # defecto pisaria el que se deriva de un use_fake_hardware viejo.
-    return {
-        robot_id: _migrate_robot_config(
-            {**default_cfg, **_migrate_robot_config(dict(loaded.get(robot_id, {})))}
-        )
-        for robot_id, default_cfg in defaults.items()
-    }
+    # Tambien se mezcla el sub-dict 'controller' para completar claves nuevas
+    # (ej. traj_waypoint, traj_duration) en un config.json de usuario existente.
+    merged = {}
+    for robot_id, default_cfg in defaults.items():
+        user_cfg = _migrate_robot_config(dict(loaded.get(robot_id, {})))
+        robot_merged = _migrate_robot_config({**default_cfg, **user_cfg})
+        if 'controller' in default_cfg:
+            robot_merged['controller'] = {
+                **default_cfg['controller'],
+                **dict(user_cfg.get('controller', {})),
+            }
+        merged[robot_id] = robot_merged
+    return merged
 
 
 def save_config(config):

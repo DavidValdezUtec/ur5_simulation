@@ -37,6 +37,7 @@ from ur5_panel.modulos.robot_monitor import RobotMonitor
 from ur5_panel.modulos.estado import Estado
 from ur5_panel.modulos.modos import MODO_DESARROLLO, MODO_TELEOP, ModosPanel
 from ur5_panel.modulos.asistente_teleop import AsistenteTeleop
+from ur5_panel.modulos.calibrador_ft import MonitorFiltroFT, VentanaCalibradorFT
 from ur5_panel.modulos.graficas import Graficas
 
 # Import RVizQtWidget from the installed ur5_interfaz_library package
@@ -71,6 +72,7 @@ class InterfazRviz(
         # self.robots se crea en setup_ui, una vez existe el rviz_widget.
         self.camera = CameraModule()
         self.ventana_camara = None
+        self.ventana_calibrador_ft = None
         self.asistente = None
         self.haptic = HapticModule()
         self.robots_running = False
@@ -214,8 +216,33 @@ class InterfazRviz(
         self.set_camara_widget()
         self.estado = Estado()
 
+        # Monitor de filtro F/T compartido entre la pestaña de Graficas y la
+        # ventana flotante 'Filtro F/T' de la barra superior.
+        initial_alphas = {
+            r: float(getattr(self, f"{r}_control_config").get("force_filter_alpha", 0.2))
+            for r in ("r1", "r2")
+        }
+        initial_ft_topics = {}
+        for r in ("r1", "r2"):
+            rcfg = getattr(self, f"{r}_config")
+            ft_cfg = str(rcfg.get("ft_topic", "")).strip()
+            if ft_cfg:
+                initial_ft_topics[r] = ft_cfg
+            elif rcfg.get("mode") == "real" and rcfg.get("ur_type") == "ur5":
+                initial_ft_topics[r] = f"/{r}/ft_sensor/wrench"
+            else:
+                initial_ft_topics[r] = f"/{r}/force_torque_sensor_broadcaster/wrench"
+
+        self.monitor_ft = MonitorFiltroFT(
+            self.monitor.node,
+            initial_alphas=initial_alphas,
+            initial_topics=initial_ft_topics,
+            on_alpha_saved=lambda r, val: self.update_control_config(r, "force_filter_alpha", f"{val:.4f}"),
+        )
+        self.dock.boton_filtro_ft.clicked.connect(self.abrir_calibrador_ft)
+
         # Graficas de Desarrollo: se suscriben en el nodo de RobotMonitor
-        self.graficas = Graficas(self.monitor.node)
+        self.graficas = Graficas(self.monitor.node, monitor_ft=self.monitor_ft)
         # Ventana central y modos Teleoperacion/Desarrollo (modulos/modos.py).
         # Siempre arranca en Teleoperacion.
         self.modos = ModosPanel(
@@ -267,6 +294,20 @@ class InterfazRviz(
             self.camera.quitar_label(self.ventana_camara.video_label)
             self.ventana_camara.deleteLater()
             self.ventana_camara = None
+
+    def abrir_calibrador_ft(self):
+        """Abre (o trae al frente) la ventana flotante de calibración del filtro F/T."""
+        if self.ventana_calibrador_ft is None:
+            self.ventana_calibrador_ft = VentanaCalibradorFT(self.monitor_ft)
+            self.ventana_calibrador_ft.cerrada.connect(self._ventana_calibrador_ft_cerrada)
+        self.ventana_calibrador_ft.show()
+        self.ventana_calibrador_ft.raise_()
+        self.ventana_calibrador_ft.activateWindow()
+
+    def _ventana_calibrador_ft_cerrada(self):
+        if self.ventana_calibrador_ft is not None:
+            self.ventana_calibrador_ft.deleteLater()
+            self.ventana_calibrador_ft = None
 
     def cambiar_modo(self, modo):
         """Toggle del Dock. Si hay controller_node corriendo pide
@@ -401,24 +442,31 @@ ros2 run ur5_controller controller_node --ros-args \
         # el parser YAML de '-p k:=v' (yaml.safe_load sobre el mismo texto).
         # 'nmspace' lo fija controller.launch.py a partir de robot_id.
         phantom = "phantom1" if robot_id == "r1" else "phantom2"
+        mode = robot_config.get("mode", "fake")
+        ur_type = robot_config.get("ur_type", "ur5e")
+        usar_geomagic = True if forzar_geomagic else bool(yaml.safe_load(str(control_config["geomagic"])))
         params = {
             'control_topic': '/forward_position_controller/commands',
-            'ur': robot_config["ur_type"],
-            'geomagic': True if forzar_geomagic else yaml.safe_load(str(control_config["geomagic"])),
+            'ur': ur_type,
+            'geomagic': usar_geomagic,
             # Absolutos: con el nodo en /rN, un topico relativo quedaria
             # como /rN/phantomX/state
             'geomagic_topic': f'/{phantom}/state',
             'geomagic_button_topic': f'/{phantom}/button',
             'csv_log_enable': True,
             'csv_log_prefix': f'ur5_log_{control_config["controller_type"]}',
-            'traj_mode': int(control_config["traj_mode"]),
-            'q_target': yaml.safe_load(f'[{getattr(self, f"{robot_id}_q_target").text()}]'),
+            'traj_mode': int(float(control_config["traj_mode"])),
+            'q_target': [float(v) for v in yaml.safe_load(f'[{getattr(self, f"{robot_id}_q_target").text()}]')],
             'controller_type': control_config["controller_type"],
-            'lambda': yaml.safe_load(str(control_config["lambda"])),
-            'k': yaml.safe_load(str(control_config["k"])),
+            'lambda': [float(v) for v in yaml.safe_load(str(control_config["lambda"]))],
+            'k': [float(v) for v in yaml.safe_load(str(control_config["k"]))],
             'alpha': float(control_config["alpha"]),
-            'traj_A': [0.1, 0.1, 0.2],
-            'ctrl_hz': yaml.safe_load(str(control_config["ctrl_hz"])),
+            'traj_A': [float(v) for v in yaml.safe_load(str(control_config["traj_A"]))],
+            'traj_c0': float(yaml.safe_load(str(control_config["traj_c0"]))),
+            'traj_wn': float(yaml.safe_load(str(control_config["traj_wn"]))),
+            'traj_waypoint': [float(v) for v in yaml.safe_load(str(control_config["traj_waypoint"]))],
+            'traj_duration': float(yaml.safe_load(str(control_config["traj_duration"]))),
+            'ctrl_hz': float(yaml.safe_load(str(control_config["ctrl_hz"]))),
         }
         for eje in ('x', 'y', 'z', 'roll', 'pitch', 'yaw'):
             params[f'map_{eje}'] = float(control_config[f"map_{eje}"])
@@ -428,30 +476,104 @@ ros2 run ur5_controller controller_node --ros-args \
         # trayectoria inicial (InitialMotionPublisher, node->now()) caia ~56
         # años en el futuro y el robot nunca iba a home. Con use_sim_time,
         # now() y el seguimiento de trayectoria usan el tiempo simulado.
-        if robot_config.get("mode") == "gazebo":
+        if mode == "gazebo":
             params['use_sim_time'] = True
 
-        # El controlador necesita el URDF real del robot (con su herramienta,
-        # definida en ur5e_single.urdf.xacro) para que la cinemática/dinámica
-        # de Pinocchio coincida con lo que ya está corriendo en ur5e_bringup.
-        # Se re-genera localmente con xacro (mismos argumentos que usa
-        # multi_ur5e.launch.py) en vez de leerlo del tópico /robot_description,
-        # para no depender de que el robot ya esté lanzado.
+        # El controlador (y el nodo de feedback) necesita el URDF real del
+        # robot (con su herramienta, definida en ur5e_single.urdf.xacro) para
+        # que Pinocchio coincida con lo que corre en ur5e_bringup. Se genera
+        # una sola vez y se reutiliza en ambos nodos.
+        urdf_xml = None
         try:
-            params['robot_description'] = self.robots.generar_robot_description(robot_id, robot_config)
+            urdf_xml = self.robots.generar_robot_description(robot_id, robot_config)
+            params['robot_description'] = urdf_xml
         except Exception as e:
             print(f"[{robot_id} Controller] Error generando robot_description: {e}")
             print(f"[{robot_id} Controller] El controlador arrancará con el URDF genérico "
                   f"de respaldo (sin herramienta) en vez del real del robot.")
 
-        # controller.launch.py pone el nodo en el namespace del robot
-        # (/rN/ur5_ik_node): sin eso los dos controladores se llamaban
-        # /ur5_ik_node y rqt_graph / ros2 param los veian como uno solo.
-        params_file = self.robots.escribir_params_controller(robot_id, params)
+        # Feedback háptico (Opción 2: dentro de controller.launch.py) según los 3 modos:
+        #   - fake (fake_hardware): no hay sensor F/T simulado -> no se lanza.
+        #   - gazebo: sensor F/T simulado en flange-tool0 -> force_torque_sensor_broadcaster/wrench (+ use_sim_time).
+        #   - real:
+        #       * ur5e: sensor F/T integrado -> force_torque_sensor_broadcaster/wrench (salvo override en ft_topic).
+        #       * ur5 (CB3): el sensor F/T se conecta aparte y no siempre estará
+        #         presente; en CB3 force_torque_sensor_broadcaster publica la
+        #         estimación ruidosa por corrientes del controlador, así que por
+        #         defecto escucha /<robot_id>/ft_sensor/wrench (o 'ft_topic' en
+        #         Advanced) y queda en espera segura (0 N) mientras no esté conectado.
+        quiere_feedback = usar_geomagic and (
+            not hasattr(self, 'feedback_checkbox') or self.feedback_checkbox.isChecked()
+        )
+        usar_feedback = False
+        feedback_params = None
+        if quiere_feedback:
+            if mode == "fake":
+                print(f"[{robot_id} Controller] Modo Simulation (fake_hardware): "
+                      f"se omite feedback_node (sin sensor F/T).")
+            else:
+                usar_feedback = True
+                ft_topic_cfg = str(robot_config.get("ft_topic", "")).strip()
+                if ft_topic_cfg:
+                    ft_topic = ft_topic_cfg
+                elif mode == "real" and ur_type == "ur5":
+                    ft_topic = f"/{robot_id}/ft_sensor/wrench"
+                    print(f"[{robot_id} Controller] UR5 real: esperando sensor F/T externo "
+                          f"en '{ft_topic}' (configurable en Advanced -> FT Sensor Topic). "
+                          f"Si no está conectado, la fuerza háptica se mantendrá en 0 N.")
+                else:
+                    ft_topic = f"/{robot_id}/force_torque_sensor_broadcaster/wrench"
+
+                if hasattr(self, 'monitor_ft'):
+                    self.monitor_ft.set_raw_topic(robot_id, ft_topic)
+
+                feedback_params = {
+                    'ph_namespace': phantom,
+                    'ft_topic': ft_topic,
+                    'force_filter_alpha': float(control_config.get("force_filter_alpha", 0.2)),
+                    'force_escala': float(control_config.get("force_escala", 0.0075)),
+                }
+                if mode == "gazebo":
+                    feedback_params['use_sim_time'] = True
+                if urdf_xml is not None:
+                    feedback_params['robot_description'] = urdf_xml
+
+        # Pinza servo por micro-ROS (ESP32): r1 -> servo 1, r2 -> servo 2.
+        usar_servo = usar_geomagic and (
+            not hasattr(self, 'servo_checkbox') or self.servo_checkbox.isChecked()
+        )
+        servo_params = None
+        if usar_servo:
+            servo_id = 1 if robot_id == "r1" else 2
+            servo_topic_cfg = str(robot_config.get("servo_topic", "")).strip()
+            servo_params = {
+                'servo': servo_id,
+                'button_topic': f'/{phantom}/button',
+                'servo_topic': servo_topic_cfg,
+                'open_angle': 0.0,
+                'closed_angle': 90.0,
+                'trigger_button': 'grey',
+                'toggle_mode': True,
+                'skip_first_grey_press': True,
+            }
+
+        # controller.launch.py pone los nodos en el namespace del robot
+        # (/rN/ur5_ik_node, /rN/force_feedback_publisher y /rN/button_to_servo)
+        # dentro del mismo grupo de procesos (setsid).
+        escala_fuerza = float(control_config.get("force_escala", 0.0075))
+        params_file = self.robots.escribir_params_controller(
+            robot_id,
+            params,
+            feedback_params=feedback_params,
+            servo_params=servo_params,
+        )
         command = [
             'ros2', 'launch', 'ur5e_bringup', 'controller.launch.py',
             f'robot_id:={robot_id}',
             f'params_file:={params_file}',
+            f'launch_feedback:={"true" if usar_feedback else "false"}',
+            f'launch_servo:={"true" if usar_servo else "false"}',
+            f'force_escala:={escala_fuerza}',
         ]
 
         try:
@@ -509,6 +631,7 @@ ros2 run ur5_controller controller_node --ros-args \
             print(f"[{robot_id} Controller] Error al detener el nodo controlador: {e}")
         finally:
             setattr(self, f'{robot_id}_controller_process', None)
+            self.monitor.zerar_feedback(robot_id)
     
     def on_r1_controller_tab_changed(self, index):
         """Se ejecuta cuando el usuario cambia de pestaña en el controlador del robot 1"""
@@ -617,6 +740,8 @@ ros2 run ur5_controller controller_node --ros-args \
             # robot o pedir su propio cambio de controlador.
             if self._detener_controller_async(robot_id):
                 print(f"[STOP] {robot_id}: controller_node detenido")
+            self.monitor.zerar_feedback(robot_id)
+            QTimer.singleShot(150, lambda r=robot_id: self.monitor.zerar_feedback(r))
             self.monitor.detener_movimiento(
                 robot_id, lambda ok, msg, r=robot_id: terminado(r, ok, msg))
 
@@ -649,18 +774,9 @@ ros2 run ur5_controller controller_node --ros-args \
     def lanzar_robots(self):
         """Lanza ambos robots con ur5e_bringup: multi_ur5e.launch.py para los
         que estan en Simulation/Real y multi_ur5e_sim.launch.py para los que
-        estan en Gazebo (ver modulos/robots_launch.py)."""
-        launch_feedback = "true"
-        if hasattr(self, 'feedback_checkbox'):
-            launch_feedback = "true" if self.feedback_checkbox.isChecked() else "false"
-
-        # NOTA: launch_feedback / initial_controller por robot ya no tienen
-        # equivalente en ur5e_bringup (multi_ur5e.launch.py no los soporta
-        # todavia); quedan pendientes de migrar, ver aviso en consola.
-        if launch_feedback == "true":
-            print("[Robots] Aviso: el feedback de fuerza (ur5_torque) no se "
-                  "lanza con ur5e_bringup todavia; el checkbox no tiene efecto.")
-
+        estan en Gazebo (ver modulos/robots_launch.py). El nodo de feedback
+        háptico (ur5_torque) se lanza luego junto a controller.launch.py en
+        start_controller() si 'Feedback háptico' está marcado."""
         self.robots.lanzar(self.r1_config, self.r2_config)
         self.robots_running = self.robots.running
 
@@ -668,6 +784,8 @@ ros2 run ur5_controller controller_node --ros-args \
         print("[Main] Application closing...")
         
         try:
+            if getattr(self, 'ventana_calibrador_ft', None) is not None:
+                self.ventana_calibrador_ft.close()
             # Detener timer de ROS y destruir nodo de cámara
             if getattr(self, 'ventana_camara', None) is not None:
                 self.ventana_camara.close()
