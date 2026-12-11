@@ -29,6 +29,7 @@ Se usa:
   - De forma independiente por terminal: ros2 run ur5_panel calibrador_ft
 """
 import math
+import threading
 import time
 
 from geometry_msgs.msg import WrenchStamped
@@ -43,8 +44,8 @@ from PyQt5.QtWidgets import (
     QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPushButton,
+    QSizePolicy,
     QSlider,
     QSpinBox,
     QVBoxLayout,
@@ -52,6 +53,8 @@ from PyQt5.QtWidgets import (
 )
 from rcl_interfaces.msg import Parameter as RosParameter, ParameterType, ParameterValue
 from rcl_interfaces.srv import SetParameters
+import rclpy
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.qos import QoSProfile
 from std_msgs.msg import Float64MultiArray
 
@@ -104,9 +107,10 @@ def _aplicar_lpf_serie(raw_2d, alpha):
 
 
 class BufferFT:
-    """Buffer circular para las 6 componentes crudas y 6 filtradas de un robot."""
+    """Buffer circular thread-safe para las 6 componentes crudas y 6 filtradas."""
 
     def __init__(self, n=MAX_MUESTRAS):
+        self._lock = threading.Lock()
         self.data = np.zeros((n, NUM_COLS))
         self.i = 0
         self.lleno = False
@@ -118,69 +122,125 @@ class BufferFT:
         self.local_filt = None
 
     def agregar(self, t, raw6, filt6, fs_hz, fuente):
-        fila = self.data[self.i]
-        fila[COL_T] = t
-        fila[1:7] = raw6
-        fila[7:13] = filt6
-        self.i = (self.i + 1) % len(self.data)
-        if self.i == 0:
-            self.lleno = True
-        if fs_hz > 0.0:
-            self.fs_hz = fs_hz
-        self.fuente = fuente
+        with self._lock:
+            fila = self.data[self.i]
+            fila[COL_T] = t
+            fila[1:7] = raw6
+            fila[7:13] = filt6
+            self.i = (self.i + 1) % len(self.data)
+            if self.i == 0:
+                self.lleno = True
+            if fs_hz > 0.0:
+                self.fs_hz = fs_hz
+            self.fuente = fuente
 
-    def muestras(self):
-        if not self.lleno:
-            return self.data[:self.i]
-        return np.concatenate((self.data[self.i:], self.data[:self.i]))
+    def muestras_y_meta(self):
+        with self._lock:
+            if not self.lleno:
+                copia = self.data[:self.i].copy()
+            else:
+                copia = np.concatenate((self.data[self.i:], self.data[:self.i]))
+            ultima = None if (not self.lleno and self.i == 0) else float(self.data[self.i - 1, COL_T])
+            return copia, ultima, self.fs_hz, self.fuente
 
     def ultima_t(self):
-        if not self.lleno and self.i == 0:
-            return None
-        return self.data[self.i - 1, COL_T]
+        with self._lock:
+            if not self.lleno and self.i == 0:
+                return None
+            return float(self.data[self.i - 1, COL_T])
 
     def limpiar(self):
-        self.i = 0
-        self.lleno = False
-        self.local_filt = None
+        with self._lock:
+            self.i = 0
+            self.lleno = False
+            self.local_filt = None
 
 
 class MonitorFiltroFT:
-    """Hub compartido de suscripciones F/T y ajuste en vivo de 'force_filter_alpha'.
+    """Nodo ROS2 en hilo propio (como EstadoNode en estado.py) para no competir
+    con el hilo principal de Qt/RViz cuando llegan topicos F/T a 500 Hz.
+    Ademas solo mantiene suscripciones activas mientras la ventana del
+    calibrador esta abierta."""
 
-    Un solo MonitorFiltroFT alimenta tanto a la pestaña de Graficas como a la
-    ventana flotante VentanaCalibradorFT."""
-
-    alpha_cambiado = None  # se usa lista de callbacks para no requerir QObject
-
-    def __init__(self, node, initial_alphas=None, initial_topics=None, on_alpha_saved=None):
-        self.node = node
+    def __init__(self, initial_alphas=None, initial_topics=None, on_alpha_saved=None):
+        self.node = rclpy.create_node("ur5_panel_filtro_ft")
         self.t0 = time.monotonic()
         self.on_alpha_saved = on_alpha_saved
         self._listeners = []
+        self._activa = False
 
         self.alphas = {
             r: float((initial_alphas or {}).get(r, 0.2)) for r in ROBOT_IDS
         }
         self.buffers = {r: BufferFT() for r in ROBOT_IDS}
-        self.raw_topics = {}
+        self.raw_topics = {
+            r: ((initial_topics or {}).get(r) or f"/{r}/force_torque_sensor_broadcaster/wrench")
+            for r in ROBOT_IDS
+        }
+        for r in ROBOT_IDS:
+            if not self.raw_topics[r].startswith("/"):
+                self.raw_topics[r] = "/" + self.raw_topics[r]
+
         self._raw_subs = {}
         self._state_subs = {}
-        self._param_clients = {}
+        self._param_clients = {
+            r: self.node.create_client(
+                SetParameters, f"/{r}/force_feedback_publisher/set_parameters"
+            )
+            for r in ROBOT_IDS
+        }
 
-        for r in ROBOT_IDS:
-            self._state_subs[r] = node.create_subscription(
-                Float64MultiArray,
-                f"/{r}/force_feedback_publisher/filter_state",
-                lambda msg, r=r: self._on_filter_state(r, msg),
-                10,
+        self.executor = SingleThreadedExecutor()
+        self.executor.add_node(self.node)
+        self._thread = threading.Thread(target=self._spin, daemon=True)
+        self._thread.start()
+
+    def _spin(self):
+        try:
+            self.executor.spin()
+        except ExternalShutdownException:
+            pass
+
+    def set_captura_activa(self, activa):
+        """Crea o destruye las suscripciones F/T segun si la ventana esta visible."""
+        if self.node is None or activa == self._activa:
+            return
+        self._activa = activa
+        if activa:
+            for r in ROBOT_IDS:
+                self._state_subs[r] = self.node.create_subscription(
+                    Float64MultiArray,
+                    f"/{r}/force_feedback_publisher/filter_state",
+                    lambda msg, r=r: self._on_filter_state(r, msg),
+                    10,
+                )
+                self._suscribir_raw(r)
+        else:
+            for sub in list(self._state_subs.values()) + list(self._raw_subs.values()):
+                try:
+                    self.node.destroy_subscription(sub)
+                except Exception:
+                    pass
+            self._state_subs.clear()
+            self._raw_subs.clear()
+
+    def _suscribir_raw(self, robot_id):
+        if self.node is None:
+            return
+        if robot_id in self._raw_subs:
+            try:
+                self.node.destroy_subscription(self._raw_subs[robot_id])
+            except Exception:
+                pass
+            del self._raw_subs[robot_id]
+        self.buffers[robot_id].local_filt = None
+        if self._activa:
+            self._raw_subs[robot_id] = self.node.create_subscription(
+                WrenchStamped,
+                self.raw_topics[robot_id],
+                lambda msg, r=robot_id: self._on_raw_wrench(r, msg),
+                QoSProfile(depth=1),
             )
-            self._param_clients[r] = node.create_client(
-                SetParameters,
-                f"/{r}/force_feedback_publisher/set_parameters",
-            )
-            default_topic = (initial_topics or {}).get(r) or f"/{r}/force_torque_sensor_broadcaster/wrench"
-            self.set_raw_topic(r, default_topic)
 
     def add_alpha_listener(self, callback):
         self._listeners.append(callback)
@@ -191,22 +251,19 @@ class MonitorFiltroFT:
             topic = f"/{robot_id}/force_torque_sensor_broadcaster/wrench"
         if not topic.startswith("/"):
             topic = "/" + topic
-        if self.raw_topics.get(robot_id) == topic and robot_id in self._raw_subs:
+        if self.raw_topics.get(robot_id) == topic and (not self._activa or robot_id in self._raw_subs):
             return
-        if robot_id in self._raw_subs:
-            try:
-                self.node.destroy_subscription(self._raw_subs[robot_id])
-            except Exception:
-                pass
         self.raw_topics[robot_id] = topic
-        self.buffers[robot_id].local_filt = None
-        # depth=1 para no acumular cola a 500 Hz en Python
-        self._raw_subs[robot_id] = self.node.create_subscription(
-            WrenchStamped,
-            topic,
-            lambda msg, r=robot_id: self._on_raw_wrench(r, msg),
-            QoSProfile(depth=1),
-        )
+        self._suscribir_raw(robot_id)
+
+    def cerrar(self):
+        if self.node is None:
+            return
+        self.set_captura_activa(False)
+        self.executor.shutdown(timeout_sec=1.0)
+        self._thread.join(timeout=1.0)
+        self.node.destroy_node()
+        self.node = None
 
     def set_alpha(self, robot_id, valor, persistir=True):
         valor = float(np.clip(valor, 0.001, 1.0))
@@ -373,10 +430,14 @@ class PestanaFiltroFT(QWidget):
 
         self.metricas_label = QLabel()
         self.metricas_label.setObjectName("graficas_info")
+        self.metricas_label.setMinimumWidth(0)
+        self._ultimas_metricas = None
         fila_cal.addWidget(self.metricas_label)
 
         self.info = QLabel()
         self.info.setObjectName("graficas_info")
+        self.info.setMinimumWidth(0)
+        self._ultimo_info = None
         fila_cal.addWidget(self.info)
         layout.addLayout(fila_cal)
 
@@ -444,7 +505,7 @@ class PestanaFiltroFT(QWidget):
         self.topic_combo.addItems(opciones)
         self.topic_combo.setCurrentText(topico_actual)
         self._actualizando_ui = False
-        self._actualizar_texto_metricas(self.monitor.buffers[r], None, None)
+        self._actualizar_texto_metricas(self.monitor.buffers[r].fs_hz, None, None)
 
     def _on_robot_cambiado(self, _idx):
         self._sincronizar_robot_ui()
@@ -505,9 +566,9 @@ class PestanaFiltroFT(QWidget):
         t_ref = buf.ultima_t() if pausado and buf.ultima_t() is not None else ahora
         self.dibujar(buf, t_ref, self.ventana_spin.value(), pausado=pausado)
 
-    def _actualizar_texto_metricas(self, buffer, raw_f, filt_f):
+    def _actualizar_texto_metricas(self, fs_hz, raw_f, filt_f):
         a = self.monitor.alphas[self.robot_id()]
-        fs = buffer.fs_hz if buffer.fs_hz > 0.0 else 500.0
+        fs = fs_hz if fs_hz > 0.0 else 500.0
         if a >= 0.9999:
             fc_txt = "sin filtro"
         else:
@@ -524,10 +585,15 @@ class PestanaFiltroFT(QWidget):
             red = (1.0 - sigma_filt / sigma_raw) * 100.0 if sigma_raw > 1e-6 else 0.0
             ruido_txt = f" | σ_HF: {sigma_raw:.2f}→{sigma_filt:.2f} N ({red:+.0f}%)"
 
-        self.metricas_label.setText(f"{fc_txt}{ruido_txt}")
+        texto = f"{fc_txt}{ruido_txt}"
+        if texto != self._ultimas_metricas:
+            self._ultimas_metricas = texto
+            self.metricas_label.setText(texto)
 
     def dibujar(self, buffer, ahora, ventana_s, pausado=False):
-        datos = buffer.muestras()
+        datos, ultima, fs_hz, fuente = buffer.muestras_y_meta()
+        if pausado and ultima is not None:
+            ahora = ultima
         if len(datos):
             datos = datos[datos[:, COL_T] >= ahora - ventana_s]
         t = datos[:, COL_T] if len(datos) else np.empty(0)
@@ -559,15 +625,17 @@ class PestanaFiltroFT(QWidget):
         if len(datos):
             raw_f = datos[:, 1:4]
             filt_f = filt_override[:, 0:3] if filt_override is not None else datos[:, 7:10]
-            self._actualizar_texto_metricas(buffer, raw_f, filt_f)
+            self._actualizar_texto_metricas(fs_hz, raw_f, filt_f)
         else:
-            self._actualizar_texto_metricas(buffer, None, None)
+            self._actualizar_texto_metricas(fs_hz, None, None)
 
-        ultima = buffer.ultima_t()
         if not pausado and (ultima is None or (ahora - ultima) > SIN_DATOS_S):
-            self.info.setText(f"sin datos ({self.monitor.raw_topics[self.robot_id()]})")
+            texto_info = f"sin datos ({self.monitor.raw_topics[self.robot_id()]})"
         else:
-            self.info.setText(buffer.fuente or "activo")
+            texto_info = fuente or "activo"
+        if texto_info != self._ultimo_info:
+            self._ultimo_info = texto_info
+            self.info.setText(texto_info)
 
 
 class VentanaCalibradorFT(QWidget):
@@ -578,15 +646,21 @@ class VentanaCalibradorFT(QWidget):
 
     def __init__(self, monitor_ft):
         super().__init__()
+        self.monitor_ft = monitor_ft
         self.setWindowTitle("Calibración de Filtro Fuerza/Torque (Tiempo Real)")
         self.resize(1050, 650)
         pg.setConfigOptions(antialias=False, foreground=TEXTO)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setContentsMargins(6, 6, 6, 6)
         self.panel = PestanaFiltroFT(monitor_ft, standalone_controls=True, parent=self)
         layout.addWidget(self.panel)
 
+    def showEvent(self, event):
+        self.monitor_ft.set_captura_activa(True)
+        super().showEvent(event)
+
     def closeEvent(self, event):
+        self.monitor_ft.set_captura_activa(False)
         self.cerrada.emit()
         event.accept()
 
@@ -594,15 +668,10 @@ class VentanaCalibradorFT(QWidget):
 def main():
     """Ejecución autónoma: ros2 run ur5_panel calibrador_ft"""
     import sys
-    import rclpy
     from ur5_panel import config_store
 
     rclpy.init()
     app = QApplication(sys.argv)
-    nodo = rclpy.create_node("calibrador_ft_standalone")
-    spin = QTimer()
-    spin.timeout.connect(lambda: [rclpy.spin_once(nodo, timeout_sec=0) for _ in range(10)])
-    spin.start(10)
 
     # Intentar leer configuración guardada del usuario para valores iniciales y persistencia
     cfg = config_store.load_config({
@@ -627,7 +696,6 @@ def main():
         config_store.save_config(actual)
 
     monitor_ft = MonitorFiltroFT(
-        nodo,
         initial_alphas=alphas,
         initial_topics=topics,
         on_alpha_saved=guardar_alpha,
@@ -635,7 +703,7 @@ def main():
     ventana = VentanaCalibradorFT(monitor_ft)
     ventana.show()
     codigo = app.exec_()
-    nodo.destroy_node()
+    monitor_ft.cerrar()
     rclpy.try_shutdown()
     sys.exit(codigo)
 

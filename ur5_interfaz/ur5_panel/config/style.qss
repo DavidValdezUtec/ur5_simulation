@@ -110,23 +110,45 @@ QToolBar#dock_superior {
 	background-color: #1c1f25;
 	border: none;
 	border-bottom: 1px solid #444a58;
-	padding: 4px;
-	spacing: 6px;
+	padding: 2px 4px;
+	spacing: 4px;
+}
+QToolBar#dock_superior QLabel {
+	font-size: 13px;
+}
+QToolBar#dock_superior QPushButton {
+	padding: 5px 10px;
+	font-size: 13px;
 }
 QLabel#dock_robot_mode, QLabel#dock_stop_info {
 	color: #9aa3b2;
-	font-size: 13px;
+	font-size: 12px;
 }
 QPushButton#boton_stop {
 	background-color: #c0392b;
 	color: #ffffff;
-	font-size: 17px;
+	font-size: 15px;
 	font-weight: bold;
-	padding: 8px 28px;
+	padding: 6px 18px;
 }
 QPushButton#boton_stop:hover {
 	background-color: #e74c3c;
 }
 QPushButton#boton_stop:pressed {
 	background-color: #922b21;
+}
+
+/* Área de gráficas compacta para permitir libre redimensionamiento del QSplitter */
+QTabWidget#graficas > QTabBar::tab {
+	min-width: 72px;
+	padding: 5px 10px;
+	font-size: 13px;
+}
+QTabWidget#graficas QPushButton {
+	padding: 4px 10px;
+	font-size: 13px;
+}
+QLabel#graficas_info {
+	color: #9aa3b2;
+	font-size: 12px;
 }

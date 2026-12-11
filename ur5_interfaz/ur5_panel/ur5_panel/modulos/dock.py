@@ -76,8 +76,8 @@ class Dock(QToolBar):
     def _grupo(self):
         widget = QWidget()
         layout = QHBoxLayout(widget)
-        layout.setContentsMargins(8, 0, 8, 0)
-        layout.setSpacing(8)
+        layout.setContentsMargins(4, 0, 4, 0)
+        layout.setSpacing(5)
         self.addWidget(widget)
         return layout
 

@@ -234,7 +234,6 @@ class InterfazRviz(
                 initial_ft_topics[r] = f"/{r}/force_torque_sensor_broadcaster/wrench"
 
         self.monitor_ft = MonitorFiltroFT(
-            self.monitor.node,
             initial_alphas=initial_alphas,
             initial_topics=initial_ft_topics,
             on_alpha_saved=lambda r, val: self.update_control_config(r, "force_filter_alpha", f"{val:.4f}"),
@@ -242,7 +241,7 @@ class InterfazRviz(
         self.dock.boton_filtro_ft.clicked.connect(self.abrir_calibrador_ft)
 
         # Graficas de Desarrollo: se suscriben en el nodo de RobotMonitor
-        self.graficas = Graficas(self.monitor.node, monitor_ft=self.monitor_ft)
+        self.graficas = Graficas(self.monitor.node)
         # Ventana central y modos Teleoperacion/Desarrollo (modulos/modos.py).
         # Siempre arranca en Teleoperacion.
         self.modos = ModosPanel(
@@ -786,6 +785,8 @@ ros2 run ur5_controller controller_node --ros-args \
         try:
             if getattr(self, 'ventana_calibrador_ft', None) is not None:
                 self.ventana_calibrador_ft.close()
+            if hasattr(self, 'monitor_ft'):
+                self.monitor_ft.cerrar()
             # Detener timer de ROS y destruir nodo de cámara
             if getattr(self, 'ventana_camara', None) is not None:
                 self.ventana_camara.close()

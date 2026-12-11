@@ -93,14 +93,22 @@ class ModosPanel:
         self.area_graficas = _caja()
         self.area_graficas.layout().addWidget(self.graficas)
 
+        # Tamanos minimos moderados para que la suma de paneles nunca supere
+        # el ancho del monitor (evita desborde a la derecha y artefactos X11
+        # junto al contexto nativo de RViz al arrastrar los divisores).
+        self.rviz.setMinimumSize(240, 180)
+        self.area_graficas.setMinimumSize(240, 160)
+
         self.centro = QSplitter(Qt.Vertical)
         self.centro.addWidget(self.rviz)
         self.centro.addWidget(self.caja_estado_teleop)
         self.centro.addWidget(self.area_graficas)
+        self.centro.setMinimumWidth(260)
 
         self.derecha = QSplitter(Qt.Vertical)
         self.derecha.addWidget(self.caja_camara_chica)
         self.derecha.addWidget(self.caja_estado_dev)
+        self.derecha.setMinimumWidth(210)
 
         self.splitter = QSplitter(Qt.Horizontal)
         self.splitter.addWidget(self.menu)

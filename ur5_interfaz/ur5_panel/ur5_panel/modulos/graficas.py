@@ -27,13 +27,13 @@ from PyQt5.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 from ur5_controller_msgs.msg import ControllerState
-from ur5_panel.modulos.calibrador_ft import MonitorFiltroFT, PestanaFiltroFT
 
 ROBOT_IDS = ("r1", "r2")
 JOINTS = ("Shoulder pan", "Shoulder lift", "Elbow", "Wrist 1", "Wrist 2", "Wrist 3")
@@ -140,11 +140,15 @@ class PestanaGraficas(QWidget):
             cabecera.addWidget(leyenda)
         self.info = QLabel()
         self.info.setObjectName("graficas_info")
+        self.info.setMinimumWidth(0)
+        self._ultimo_info = None
         cabecera.addWidget(self.info)
         layout.addLayout(cabecera)
 
         self.lienzo = pg.GraphicsLayoutWidget()
         self.lienzo.setBackground(FONDO)
+        self.lienzo.setMinimumSize(160, 120)
+        self.lienzo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         layout.addWidget(self.lienzo, 1)
 
         self.curvas = []
@@ -205,24 +209,29 @@ class PestanaGraficas(QWidget):
 
         ultima = buffer.ultima_t()
         if ultima is None or ahora - ultima > SIN_DATOS_S:
-            self.info.setText(f"sin datos de /{self.robot_id()}/controller_state "
-                              "(¿controlador corriendo?)")
+            texto_info = f"sin datos (/{self.robot_id()}/controller_state)"
         else:
-            self.info.setText(f"controlador {buffer.controller_type}")
+            texto_info = f"controlador {buffer.controller_type}"
+        # Solo llamar setText si cambio: evita updateGeometry() a 30 Hz sobre
+        # QSplitter + RViz (causa parpadeo y artefactos X11).
+        if texto_info != self._ultimo_info:
+            self._ultimo_info = texto_info
+            self.info.setText(texto_info)
 
 
 class Graficas(QTabWidget):
     """node: nodo rclpy bombeado en el hilo de Qt (RobotMonitor.node)."""
 
-    def __init__(self, node, monitor_ft=None, parent=None):
+    def __init__(self, node, parent=None):
         super().__init__(parent)
         self.setObjectName("graficas")
         self.setTabPosition(QTabWidget.North)
         self.setTabShape(QTabWidget.Rounded)
+        self.setMinimumSize(240, 160)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         pg.setConfigOptions(antialias=False, foreground=TEXTO)
 
         self.t0 = time.monotonic()
-        self.monitor_ft = monitor_ft if monitor_ft is not None else MonitorFiltroFT(node)
         self.buffers = {r: Buffer() for r in ROBOT_IDS}
         self.subs = [
             node.create_subscription(
@@ -237,20 +246,15 @@ class Graficas(QTabWidget):
             [(eje, "rad", RPY_MEAS[i], RPY_DES[i]) for i, eje in enumerate(("roll", "pitch", "yaw"))])
         self.control_effort_tab = PestanaGraficas([
             (nombre, "u", U[i], None) for i, nombre in enumerate(JOINTS)])
-        self.force_filter_tab = PestanaFiltroFT(
-            self.monitor_ft,
-            standalone_controls=False,
-            on_redraw_requested=lambda: self.redibujar(forzar=True),
-        )
         self.addTab(self.joint_states_tab, "Joint States")
         self.addTab(self.cartesian_pose_tab, "Cartesian Pose")
         self.addTab(self.control_effort_tab, "Control Effort")
-        self.addTab(self.force_filter_tab, "Force Filter")
 
-        # Controles comunes a las pestañas, a la derecha de los tabs
+        # Controles comunes a las 3 pestañas, a la derecha de los tabs
         esquina = QWidget()
         controles = QHBoxLayout(esquina)
         controles.setContentsMargins(0, 0, 4, 0)
+        controles.setSpacing(4)
         controles.addWidget(QLabel("Ventana"))
         self.ventana = QSpinBox()
         self.ventana.setRange(2, VENTANA_MAX_S)
@@ -267,9 +271,9 @@ class Graficas(QTabWidget):
         controles.addWidget(self.boton_limpiar)
         self.setCornerWidget(esquina, Qt.TopRightCorner)
 
-        self.currentChanged.connect(lambda _i: self.redibujar(forzar=True))
+        self.currentChanged.connect(lambda _i: self.redibujar())
         for pestana in self.pestanas():
-            pestana.robot.currentIndexChanged.connect(lambda _i: self.redibujar(forzar=True))
+            pestana.robot.currentIndexChanged.connect(lambda _i: self.redibujar())
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.redibujar)
         self.timer.start(REDIBUJO_MS)
@@ -279,7 +283,6 @@ class Graficas(QTabWidget):
             self.joint_states_tab,
             self.cartesian_pose_tab,
             self.control_effort_tab,
-            self.force_filter_tab,
         )
 
     def _on_state(self, robot_id, msg):
@@ -287,30 +290,19 @@ class Graficas(QTabWidget):
         buffer.controller_type = msg.controller_type
         buffer.agregar(fila_de(msg, time.monotonic() - self.t0))
 
-    def redibujar(self, forzar=False):
+    def redibujar(self):
         """Solo la pestaña visible y si no esta en pausa (los datos se
-        siguen guardando en pausa; forzar=True permite recalcular en pausa)."""
-        if not self.isVisible():
-            return
-        pausado = self.boton_pausa.isChecked()
-        if pausado and not forzar:
+        siguen guardando en pausa)."""
+        if not self.isVisible() or self.boton_pausa.isChecked():
             return
         pestana = self.currentWidget()
-        if pestana is self.force_filter_tab:
-            buf_ft = self.monitor_ft.buffers[pestana.robot_id()]
-            ahora_ft = time.monotonic() - self.monitor_ft.t0
-            t_ref = buf_ft.ultima_t() if pausado and buf_ft.ultima_t() is not None else ahora_ft
-            pestana.dibujar(buf_ft, t_ref, self.ventana.value(), pausado=pausado)
-        else:
-            pestana.dibujar(self.buffers[pestana.robot_id()],
-                            time.monotonic() - self.t0, self.ventana.value())
+        pestana.dibujar(self.buffers[pestana.robot_id()],
+                        time.monotonic() - self.t0, self.ventana.value())
 
     def limpiar(self):
         for buffer in self.buffers.values():
             buffer.limpiar()
-        for buf_ft in self.monitor_ft.buffers.values():
-            buf_ft.limpiar()
-        self.redibujar(forzar=True)
+        self.redibujar()
 
 
 if __name__ == "__main__":

@@ -154,8 +154,7 @@ class RobotEstadoBox(QGroupBox):
             grid.addWidget(self.joint_deg[-1], fila, 2)
 
         fila += 1
-        titulo = QLabel(f"<b>Efector</b> ({robot_id}_{FRAME_EFECTOR} en {FRAME_BASE})")
-        titulo.setWordWrap(True)
+        titulo = QLabel(f"<b>Efector</b> ({robot_id}_{FRAME_EFECTOR})")
         grid.addWidget(titulo, fila, 0, 1, 3)
         self.pos, self.rot = [], []
         for eje_pos, eje_rot in (("x", "roll"), ("y", "pitch"), ("z", "yaw")):
@@ -167,23 +166,28 @@ class RobotEstadoBox(QGroupBox):
             grid.addWidget(self.rot[-1], fila, 2)
         grid.setColumnStretch(0, 1)
 
+    @staticmethod
+    def _set_texto(label, nuevo):
+        if label.text() != nuevo:
+            label.setText(nuevo)
+
     def set_joints(self, posiciones):
         for i, (rad, deg) in enumerate(zip(self.joint_rad, self.joint_deg)):
             if posiciones is None:
-                rad.setText(SIN_DATO)
-                deg.setText(SIN_DATO)
+                self._set_texto(rad, SIN_DATO)
+                self._set_texto(deg, SIN_DATO)
             else:
-                rad.setText(f"{posiciones[i]:+.4f}")
-                deg.setText(f"{math.degrees(posiciones[i]):+.2f}")
+                self._set_texto(rad, f"{posiciones[i]:+.4f}")
+                self._set_texto(deg, f"{math.degrees(posiciones[i]):+.2f}")
 
     def set_pose(self, pose):
         for i in range(3):
             if pose is None:
-                self.pos[i].setText(SIN_DATO)
-                self.rot[i].setText(SIN_DATO)
+                self._set_texto(self.pos[i], SIN_DATO)
+                self._set_texto(self.rot[i], SIN_DATO)
             else:
-                self.pos[i].setText(f"{pose[0][i]:+.4f}")
-                self.rot[i].setText(f"{math.degrees(pose[1][i]):+.2f}")
+                self._set_texto(self.pos[i], f"{pose[0][i]:+.4f}")
+                self._set_texto(self.rot[i], f"{math.degrees(pose[1][i]):+.2f}")
 
 
 class Estado(QWidget):
