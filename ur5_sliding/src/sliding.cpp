@@ -119,19 +119,21 @@ ControlOutput UR5Sliding::calculateControlCommand(
     tau_max << 150, 150, 150, 28, 28, 28; // Valores máximos de torque (en Nm)
     tau = tau.cwiseMax(-tau_max).cwiseMin(tau_max);
 
-    //calculo de q_desired
-    Eigen::VectorXd q_desired = q + dt * dq + 0.5 * dt * dt * q_ddot_desired;
+    // Aceleración articular resultante del par saturado (misma forma que impedancia)
+    Eigen::VectorXd q_ddot_applied = M.ldlt().solve(tau - Cq - G);
+
+    // Integración de 2do orden: q_des = q + dt*dq + 0.5*dt^2*qdd
+    Eigen::VectorXd q_desired = q + dt * dq + 0.5 * dt * dt * q_ddot_applied;
     
     // Actualizar Jacobiano previo para la próxima iteración
     J_previous_ = J;
 
-    std::cout<<"Control deslizante calculado: q = " << q_desired.transpose() << std::endl;
     
     // Crear y retornar estructura de salida
     ControlOutput output;
     output.q_desired = q_desired;
     output.tau = tau;
-    output.q_ddot_desired = q_ddot_desired;
+    output.q_ddot_desired = q_ddot_applied;
     
     return output;
 }

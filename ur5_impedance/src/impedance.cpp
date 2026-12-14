@@ -158,6 +158,8 @@ ControlOutput UR5Impedance::calculateControlCommand(
     // 1. Cinemática y Jacobiano
     pinocchio::forwardKinematics(*model_, *data_, q, dq);
     pinocchio::updateFramePlacement(*model_, *data_, tool_frame_id_);
+    // Necesario para que getFrameJacobianTimeVariation devuelva dJ (si no, dJ queda en cero)
+    pinocchio::computeJointJacobiansTimeVariation(*model_, *data_, q, dq);
 
     Eigen::MatrixXd J(6, model_->nv);
     pinocchio::computeFrameJacobian(*model_, *data_, q, tool_frame_id_, 
@@ -231,10 +233,12 @@ ControlOutput UR5Impedance::calculateControlCommand(
     // --- FIN DE LA LEY DE CONTROL ---
 
     // 5. Cálculo de aceleración articular para integración (opcional)
-    Eigen::VectorXd qdd = M.inverse() * (tau - nle);
+    // (tau ya saturado) -> aceleración articular resultante
+    Eigen::VectorXd qdd = M_inv * (tau - nle);
 
+    // Integración de 2do orden: q_des = q + dt*dq + 0.5*dt^2*qdd
     Eigen::VectorXd qd_next = dq + qdd * dt;
-    Eigen::VectorXd q_next = q + qd_next * dt;
+    Eigen::VectorXd q_next = q + dt * dq + 0.5 * dt * dt * qdd;
 
     ControlOutput output;
     output.q_desired = q_next;

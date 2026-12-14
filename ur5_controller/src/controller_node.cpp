@@ -168,8 +168,8 @@ public:
     config_.ctrl_hz_ = this->declare_parameter<double>("ctrl_hz", 500.0); // 125Hz para estabilidad
     // Frecuencia de /<nmspace>/controller_state (graficas del panel); 0 = no publicar
     state_pub_hz_ = this->declare_parameter<double>("state_pub_hz", 100.0);
-    max_joint_step_rad_ = this->declare_parameter<double>("max_joint_step_rad", 0.05); // Paso máximo por ciclo
-    large_error_threshold_rad_ = this->declare_parameter<double>("large_error_threshold_rad", 0.15); // Umbral error grande
+    max_joint_vel_rad_s_ = this->declare_parameter<double>("max_joint_vel_rad_s", 3.0); // 0 = sin límite
+    q_cmd_filter_tau_ = this->declare_parameter<double>("q_cmd_filter_tau", 0.0); // [s], 0 = sin filtro
     map_pos_ = {static_cast<int>(this->declare_parameter<double>("map_x", 2.0)),
                 static_cast<int>(this->declare_parameter<double>("map_y", 0.0)),
                 static_cast<int>(this->declare_parameter<double>("map_z", 1.0))};
@@ -382,17 +382,11 @@ private:
     PinocchioResources pinocchio_;
     // ------------------------------------
 
-    // Filtro simple para comandos articulares
+    // Comando articular publicado (último valor, tras filtro opcional y limitador)
     Eigen::VectorXd q_cmd_filtered_ = Eigen::VectorXd::Zero(6);
     bool q_cmd_initialized_ = false;
-    double q_cmd_alpha_ = 0.2; // 0-1, mas alto = menos filtrado
-    
-    // Interpolación adaptativa para comandos alejados
-    Eigen::VectorXd q_target_interpolated_ = Eigen::VectorXd::Zero(6);
-    Eigen::VectorXd q_solution_prev_ = Eigen::VectorXd::Zero(6);  // Solución IK anterior
-    double max_joint_step_rad_ = 0.05; // Paso máximo por ciclo (ajustable según ctrl_hz_)
-    double large_error_threshold_rad_ = 0.15; // Umbral para detectar error grande
-    double max_ik_change_threshold_rad_ = 0.10; // Umbral para detectar cambio brusco en solución IK
+    double q_cmd_filter_tau_ = 0.0;     // [s] 0 = sin filtro
+    double max_joint_vel_rad_s_ = 3.0;  // [rad/s] límite de velocidad del comando; 0 = sin límite
 
     // Banderas de estado
     bool pose_inicial_capturada_ = false;
@@ -876,64 +870,25 @@ private:
                                .count() / 1000.0;
             //RCLCPP_INFO(this->get_logger(), "Tiempo IK: %.3f ms", last_ik_ms_);
 
-            // === INTERPOLACIÓN ADAPTATIVA PARA COMANDOS ALEJADOS ===
-            // Inicializar target interpolado en el primer ciclo
+            // === COMANDO ARTICULAR: filtro opcional + limitador de velocidad ===
+            // El comando se publica a forward_position (sin suavizado propio del driver),
+            // por lo que solo se limita la velocidad articular del comando (rad/s * dt,
+            // independiente de ctrl_hz). El filtro de 1er orden es opcional y se define
+            // por constante de tiempo (s) para que no dependa de la frecuencia del lazo.
             if (!q_cmd_initialized_) {
-                q_target_interpolated_ = robot_state_.q;
-                q_solution_prev_ = robot_state_.q_solution;
-            }
-            
-            // Detectar cambios bruscos en la solución IK (operador movió háptico nuevamente)
-            Eigen::VectorXd ik_change = robot_state_.q_solution - q_solution_prev_;
-            double max_ik_change = ik_change.cwiseAbs().maxCoeff();
-            bool ik_changed_abruptly = (max_ik_change > max_ik_change_threshold_rad_);
-            
-            // Calcular error entre posición actual y solución IK
-            Eigen::VectorXd q_error = robot_state_.q_solution - robot_state_.q;
-            double max_error = q_error.cwiseAbs().maxCoeff();
-            
-            // Si hay un error grande (movimiento brusco del háptico)
-            if (max_error > large_error_threshold_rad_) {
-                // Si la solución IK cambió drásticamente, reiniciar interpolación
-                if (ik_changed_abruptly) {
-                    RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 500,
-                        "Cambio brusco en solución IK detectado (%.3f rad). Reiniciando interpolación.",
-                        max_ik_change);
-                    q_target_interpolated_ = robot_state_.q;  // Reiniciar desde posición actual
-                } else {
-                    // Interpolar gradualmente hacia la solución alejada
-                    Eigen::VectorXd direction = (robot_state_.q_solution - q_target_interpolated_).normalized();
-                    double remaining_distance = (robot_state_.q_solution - q_target_interpolated_).norm();
-                    
-                    // Avanzar un paso limitado hacia el objetivo
-                    double step_size = std::min(max_joint_step_rad_, remaining_distance);
-                    q_target_interpolated_ += direction * step_size;
-                    
-                    RCLCPP_DEBUG_THROTTLE(this->get_logger(), *this->get_clock(), 500,
-                        "Error articular grande detectado: %.3f rad. Interpolando suavemente (restante: %.3f rad)",
-                        max_error, remaining_distance);
-                }
-            } else {
-                // Error pequeño: seguir normalmente la solución IK
-                q_target_interpolated_ = robot_state_.q_solution;
-            }
-            
-            // Guardar solución IK actual para próximo ciclo
-            q_solution_prev_ = robot_state_.q_solution;
-            RCLCPP_DEBUG_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
-                "q_actual: [%.3f, %.3f, %.3f, %.3f, %.3f, %.3f]", 
-                robot_state_.q[0], robot_state_.q[1], robot_state_.q[2], robot_state_.q[3], robot_state_.q[4], robot_state_.q[5]);
-            RCLCPP_DEBUG_THROTTLE(this->get_logger(), *this->get_clock(), 1000,
-                "q_solution: [%.3f, %.3f, %.3f, %.3f, %.3f, %.3f]", 
-                robot_state_.q_solution[0], robot_state_.q_solution[1], robot_state_.q_solution[2], robot_state_.q_solution[3], robot_state_.q_solution[4], robot_state_.q_solution[5]);    
-        // --------------------------------------------------------------------------------
-        
-            // Filtro pasabajo sobre el target interpolado (no sobre q_solution directamente)
-            if (!q_cmd_initialized_) {
-                q_cmd_filtered_ = q_target_interpolated_;
+                q_cmd_filtered_ = robot_state_.q;
                 q_cmd_initialized_ = true;
+            }
+            Eigen::VectorXd q_target = robot_state_.q_solution;
+            if (q_cmd_filter_tau_ > 0.0) {
+                const double a_f = controller_dt / (q_cmd_filter_tau_ + controller_dt);
+                q_target = a_f * q_target + (1.0 - a_f) * q_cmd_filtered_;
+            }
+            if (max_joint_vel_rad_s_ > 0.0) {
+                const double max_step = max_joint_vel_rad_s_ * controller_dt;
+                q_cmd_filtered_ += (q_target - q_cmd_filtered_).cwiseMax(-max_step).cwiseMin(max_step);
             } else {
-                q_cmd_filtered_ = q_cmd_alpha_ * q_target_interpolated_ + (1.0 - q_cmd_alpha_) * q_cmd_filtered_;
+                q_cmd_filtered_ = q_target;
             }
 
             // === PUBLICACIÓN CON GARANTÍA ===

@@ -400,8 +400,8 @@ ros2 run ur5_controller controller_node --ros-args \
   -p damping_factor:=0.01 \
   -p dt:=0.01 \
   -p ctrl_hz:=500.0 \
-  -p max_joint_step_rad:=0.05 \
-  -p large_error_threshold_rad:=0.15 \
+  -p max_joint_vel_rad_s:=3.0 \
+  -p q_cmd_filter_tau:=0.0 \
   -p map_x:=2.0 -p map_y:=0.0 -p map_z:=1.0 \
   -p sign_x:=-1.0 -p sign_y:=-1.0 -p sign_z:=1.0 \
   -p map_roll:=2.0 -p map_pitch:=0.0 -p map_yaw:=1.0 \

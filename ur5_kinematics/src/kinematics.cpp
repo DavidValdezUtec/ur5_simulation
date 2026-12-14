@@ -374,8 +374,6 @@ Eigen::VectorXd UR5Kinematics::inverseKinematicsQP2(
 
         const Eigen::Matrix<double, 6, 1> error = computePoseError2(desired_pose);
         if (error.norm() < 1e-8) {
-            std::cout << "dq: " << dq_externo.transpose() << " norm: " << dq_externo.norm() << std::endl;
-            std::cout << "Convergencia alcanzada en " << i << " iteraciones." << std::endl;
             return q;
         }
 
@@ -388,6 +386,5 @@ Eigen::VectorXd UR5Kinematics::inverseKinematicsQP2(
         dq_externo = dq; // Para logging o análisis externo
         q.noalias() += dq;//alpha_eff * dq;
     }
-    std::cout << "dq_limite: " << dq_externo.transpose() << " norm: " << dq_externo.norm() << std::endl;
     return q;
 }

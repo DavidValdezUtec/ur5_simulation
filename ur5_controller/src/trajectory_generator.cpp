@@ -43,7 +43,7 @@ TrajectoryGenerator::State TrajectoryGenerator::calculate(
     state.acceleration.z() = A.z() * (term1_sin * sin_wn_t + term2_cos * cos_wn_t);
   } else if (grafica == 2) { // linea recta
 
-    if (A.x() * exp_neg_c0_t < 1e-4 && A.y() * exp_neg_c0_t < 1e-4 && A.z() * exp_neg_c0_t < 1e-4) {
+    if (std::abs(A.x()) * exp_neg_c0_t < 1e-4 && std::abs(A.y()) * exp_neg_c0_t < 1e-4 && std::abs(A.z()) * exp_neg_c0_t < 1e-4) {
       state.position = x_init + A;
       state.velocity.setZero();
       state.acceleration.setZero();
