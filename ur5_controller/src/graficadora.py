@@ -129,6 +129,11 @@ def graficar_posiciones(df: pd.DataFrame, guardar: bool = False, salida: pathlib
 	t = df["t"].values
 	x_des = df[["x_des_x","x_des_y","x_des_z"]].values
 	x_meas = df[["x_meas_x","x_meas_y","x_meas_z"]].values
+	x_error = abs(df[["pos_err_x","pos_err_y","pos_err_z"]].values)
+	# for i in x_error2-x_error:
+	# 	for j in range(len(i)):
+	# 		i[j]=int(i[j]*100000)/100000
+	# 	print(i)
 
 	fig, axes = plt.subplots(3, 1, figsize=(12, 10), sharex=True)
 	etiquetas = ["X", "Y", "Z"]
@@ -136,12 +141,24 @@ def graficar_posiciones(df: pd.DataFrame, guardar: bool = False, salida: pathlib
 		ax = axes[i]
 		ax.plot(t, x_des[:, i], label=f"${{{etiquetas[i].lower()}}}_{{des}}$", linewidth=1.5)
 		ax.plot(t, x_meas[:, i], label=f"${{{etiquetas[i].lower()}}}_{{med}}$", linewidth=1.5, alpha=0.8, ls="--")
+		ax.plot(t, x_error[:, i], label=f"Error {etiquetas[i]}", linewidth=1.5, alpha=0.8, ls=":")
 		ax.set_ylabel(f"Posición {etiquetas[i]} (m)", fontsize=12)
 		ax.grid(True, linestyle='--', alpha=0.4)
 		ax.legend(bbox_to_anchor=(1, 0.8), loc='upper left', fontsize=12)
 	axes[-1].set_xlabel("t (s)", fontsize=12)
 	fig.suptitle("Posición Deseada vs Medida", fontsize=14)
 	fig.tight_layout(rect=(0, 0, 0.88, 0.97))  # deja espacio para leyenda a la derecha
+	
+	print("Error máximo por eje (usando pos_err):")
+	for i in range(3):
+		print(f"  {etiquetas[i]}: {x_error[:, i].max()*1000:.3f} mm")
+	print("Error minimimo por eje (usando pos_err):")
+	for i in range(3):
+		print(f"  {etiquetas[i]}: {x_error[:, i].min()*1000:.3f} mm")
+	
+	print("Error Promedio por eje:")
+	for i in range(3):
+		print(f"  {etiquetas[i]}: {x_error[:, i].mean()*1000:.3f} mm")
 
 	if guardar:
 		if salida is None:
